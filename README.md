@@ -2,327 +2,158 @@
 
 # Tuesday.com
 
-**A work operating system you can read, audit and run yourself.**
+**A self-hosted marketing, CRM and work management portal for teams and their partners.**
 
-Boards, typed columns, five views, threaded collaboration, automations and a signed public API —
-built on .NET 10, PostgreSQL and Blazor.
-
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![CI](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml/badge.svg)](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Blazor](https://img.shields.io/badge/Blazor-Interactive%20Server-512BD4?logo=blazor&logoColor=white)](https://learn.microsoft.com/aspnet/core/blazor/)
-[![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen)](#testing)
-[![Warnings](https://img.shields.io/badge/build-0%20warnings-brightgreen)](#testing)
-[![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](global.json)
+[![Blazor](https://img.shields.io/badge/UI-Blazor-6245C5)](#architecture)
+[![Storage](https://img.shields.io/badge/storage-PostgreSQL%20%7C%20SQLite-4169E1)](#deployment)
+[![Licence](https://img.shields.io/badge/licence-MIT-168664)](LICENSE)
 
-**[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Testing](#testing) · [Roadmap](#roadmap)**
+**[Screenshots](docs/screenshots.md) · [Quick start](#quick-start) · [AI experts](#hermes-ai-experts) · [Deployment](#deployment) · [Developer guide](#architecture)**
 
 </div>
 
-![The board grid — 500 items, virtualised, status colour-coded](docs/assets/board-grid.png)
+[![Command centre showing 90 days of won revenue, weighted pipeline, approvals and business health](docs/assets/dashboard.png)](docs/screenshots.md#command-centre)
 
----
+Plan a campaign, review copy with a partner, record a customer enquiry and track the deal through to a win. The **Command centre** brings revenue, forecast, campaign returns and pending approvals together for administrators.
 
-## What this is
+The screenshots use fictional accounts and sample figures from an HR for I.T walkthrough. The example company and deals are separate from the standard development seed. [See all 24 screenshots, including mobile views →](docs/screenshots.md)
 
-Tuesday.com is a clean-room implementation of a **work operating system** — the category of tool
-where a team's work lives on boards, every column is typed, every view is a projection of the same
-underlying items, and the whole thing is scriptable.
+## Product tour
 
-It is not a mockup or a scaffold. It runs: cookie sign-in with a TOTP second factor, an OAuth 2.0
-token server, tenant-isolated data access, 500-item boards that virtualise, real-time collaboration
-over SignalR, a trigger→condition→ordered-action automation engine with a depth-3 loop guard, HMAC-signed webhooks, and a Docker image
-that runs non-root in production.
+| Marketing Hub | Sales pipeline |
+| --- | --- |
+| [![January content calendar with channel and review labels](docs/assets/marketing.png)](docs/assets/marketing.png) | [![Open opportunities organised by sales stage](docs/assets/sales.png)](docs/assets/sales.png) |
+| [Plan content](docs/marketing-hub.md) by date and channel, assign a reviewer and track campaign spend. | [Manage deals](docs/sales.md) by stage, next action and close date. Compare the open pipeline with the weighted forecast. |
+| **Partner workspace** | **Tuesday Academy** |
+| [![Partner workspace with two shared campaigns, reviews and file access](docs/assets/partners.png)](docs/assets/partners.png) | [![Academy training video with a chapter list and practice task](docs/assets/lesson.png)](docs/assets/lesson.png) |
+| [Invite guests](docs/partners.md) to a company space. Share selected campaigns, discussions and files while keeping internal budgets and CRM data private. | Start the 6-minute, 25-second walkthrough under **Academy → From enquiry to follow-up**. Jump to a chapter, search the transcript or try the practice task. |
 
-**Why it exists.** Most work-management tools are closed products you rent. This one is a
-permissively licensed codebase you can read end to end, deploy on your own hardware, and change
-without asking anyone.
+[Watch the training video (MP4)](src/Tuesday.Web/TrainingMedia/welcome.mp4) · [English captions](src/Tuesday.Web/TrainingMedia/english.vtt) · [Academy guide](docs/academy.md)
 
-> **Clean-room note.** Tuesday.com reproduces *behaviour*, not assets. No proprietary source,
-> trademarks, artwork or internal architecture from any commercial product was used. The rules are
-> recorded in [`Development-Plans/11-Clean-Room-Protocol.md`](Development-Plans/11-Clean-Room-Protocol.md).
+### Follow a lead through Tuesday
 
----
+1. **Plan the work.** Create a campaign in **Marketing**. Use a [workspace board](docs/screenshots.md#workspace-and-boards) to assign tasks, add dependencies and discuss blockers. Switch between table, Kanban, calendar, timeline and Gantt views.
+2. **Review the creative.** Save a post in **Creative studio**. Request feedback from the team or a named partner guest. Calendar dates help with planning. External publication requires a separate delivery decision.
+3. **Capture the enquiry.** Add a company and contact in **CRM** and log the conversation. A configured [website lead form](docs/integrations.md#website-enquiries) can create the contact, interaction and Discovery deal together.
+4. **Follow up.** Open **Sales**, set a value in rand, choose a follow-up date and link the source campaign or referring partner. A board row and a CRM deal are independent records.
+5. **Measure the result.** Mark the deal won or lost. In the [Command centre](docs/executive.md), compare the selected reporting window with the upcoming forecast. Campaign ROI uses lifetime figures and needs attributed wins, direct costs and spend.
 
-## Features
+### Who sees what?
 
-### Boards and data
-- **Typed columns** — status, people, date, number, dropdown and more — each with its own write
-  rules and validation. The 500-column ceiling is enforced with a typed error, not a crash.
-- **Virtualised grid** — 500 items keep roughly 37 rows in the DOM, so scrolling stays smooth.
-  One table, one sticky header, consistent column widths across groups.
-- **Five views over one model** — table, kanban, calendar, timeline, gantt. They cannot disagree,
-  because they project from the same read model.
-- **Inline editing** — Enter commits, Escape reverts, and an in-flight buffer means fast typing
-  never drops characters.
+| Role | Typical access |
+| --- | --- |
+| Admin | Manage the company, partner access and integrations. Customise the Command centre and schedule briefings. |
+| Member | Work on permitted boards, CRM, sales and marketing. Prepare delivery requests and run private experts. |
+| Guest | Use assigned partner spaces, explicitly shared boards and individual creative reviews. |
+| Viewer | Read permitted team boards. Choose **Guest** for external partners who need limited access. |
 
-### Collaboration
-- **Threaded updates** with a whitelist HTML sanitiser on every write: `<script>`, `onclick`,
-  `javascript:` links, images and style attributes cannot be stored, let alone served.
-- **Real-time fan-out** over SignalR, with board joins gated by the same visibility rules as REST.
-- **Notifications**, per-user email preference, likes, mentions and in-app search.
-- **Attachments** streamed through short-lived DataProtection-signed tickets — no anonymous file
-  URLs.
+Sharing a campaign, granting access to a board and assigning a review are separate actions. [Partner access guide](docs/partners.md)
 
-### Security and identity
-- **ASP.NET Core Identity** cookie sign-in with **TOTP two-factor**: enrolment, verification and
-  10 one-time recovery codes.
-- **OpenIddict OAuth 2.0** authorization server at `/connect/token` — password, refresh and
-  client-credentials grants. A password grant for an MFA account is *refused*, never silently
-  downgraded.
-- **Bearer authentication** on `/api/v1` accepts both OAuth access tokens and hand-issued API
-  tokens.
-- **Tenant isolation** enforced by EF Core global query filters, backed by a dedicated 38-test suite
-  that tries to break out of them.
+## Hermes AI experts
 
-### Automation and integration
-- **Rules**: trigger (`CellChanged`, `DatePassed`, `UpdatePosted`) → condition → action
-  (`SetStatus`, `SetDate`, `NotifyOwner`).
-- **Scheduled sweep** for overdue work, deduped per item per day so a minute-by-minute scan never
-  becomes spam.
-- **Signed webhooks** with a challenge handshake and HMAC-SHA256 dispatch.
-- **Public REST API** over the same read models the UI uses.
+[![Private agent control centre with five specialists, draft approvals and run history](docs/assets/experts.png)](docs/agents.md)
 
-### Operations
-- `/health/live` (dependency-free) and `/health/ready` (database, Redis, storage — per-check
-  timeouts, JSON detail).
-- Correlation ids on every request and log line, structured logging, OpenTelemetry traces.
-- Security headers, non-root container, multi-stage build, health-gated Compose stack.
-- A signing-certificate runbook with expected results and a rollback line per step.
+Choose **Experts** to configure a Marketing Director, Sales Director, Social Media Manager, Brand Guardian or Executive Assistant. Give each a mission, choose the information it can read and run it manually, daily or weekly. Scheduled work uses South African time. Review drafts before adding them to an internal board or adapting them in Creative studio.
 
----
+- **Company provider** — on a managed installation, an admin can test a Nous key under **Integrations → Manage connections → Hermes**.
+- **Personal ChatGPT subscription** — an admin can open **Integrations → ChatGPT subscription**, approve the device code on OpenAI’s site and return to **Check connection**. Under **Agents & models**, choose a subscription model for each agent that should use it. Other users cannot use that connection. Model access and usage limits depend on the account.
+- **Data access** — the managed bridge checks that tools are disabled. Selected briefs and permitted context are sent to the configured provider. Use synthetic data for a first run.
 
-## Architecture
+[Expert setup and schedules](docs/agents.md) · [ChatGPT sign-in](docs/integrations.md#personal-chatgpt-subscription) · [Private Hermes service](docs/runbooks/hermes-profiles.md) · [Local model setup](docs/phase-3.md)
 
-```mermaid
-flowchart TB
-    B[Browser · Blazor Interactive Server]
+## Integrations and automation
 
-    subgraph Web["Tuesday.Web"]
-        SSR[Static SSR pages]
-        HUB[SignalR BoardHub]
-        API["/api/v1 REST"]
-        IDP["OpenIddict /connect/token"]
-        MW[Tenant · Correlation · Security headers]
-    end
+Admins configure accounts in **Integrations → Manage connections**. Each channel needs its own credentials, provider permissions and delivery setting.
 
-    subgraph App["Tuesday.Application / Tuesday.Domain"]
-        RM[Read models and projections]
-        PERM[Permission and capability snapshot]
-        ENT[Boards · Items · Updates · Automation]
-    end
+| Workflow | How it works |
+| --- | --- |
+| Email and WhatsApp | Prepare messages for Google Workspace, Microsoft 365 or WhatsApp Business. Deal follow-up rules can queue email drafts. |
+| Social publishing | Prepare approved content for LinkedIn, Facebook or Instagram. An admin reviews the destination and content in **Outbox** before sending. |
+| Incoming leads | Submit an authenticated website enquiry with a stable event ID to avoid duplicate deals on retries. |
+| Hermes webhook | Send an outbox summary to a configured private Hermes gateway. |
+| Board automation | React to cell changes, dates and updates with conditions, status changes, dates, notifications and signed webhooks. |
 
-    subgraph Infra["Tuesday.Infrastructure"]
-        EF[EF Core 10 + Npgsql]
-        QRY[Query services]
-        VAL[Column value writer]
-        AUTO[Automation engine]
-    end
-
-    PG[(PostgreSQL 17)]
-    RD[(Redis)]
-    FS[File storage]
-    WRK[Tuesday.Worker · scheduled sweep]
-
-    B --> MW --> SSR --> RM
-    B <--> HUB
-    API --> RM
-    IDP --> ENT
-    RM --> PERM
-    ENT --> EF --> PG
-    QRY --> EF
-    VAL --> EF
-    AUTO --> EF
-    WRK --> AUTO
-    HUB --- RD
-    API --> FS
-```
-
-**Layering.** `Domain` holds entities and rules with no framework references. `Application` owns
-read models, projections and the permission snapshot. `Infrastructure` owns persistence, caching,
-storage and services. `Web` and `Worker` are hosts.
-
-The rule that keeps this honest: **views never mutate.** A drag or a keypress hands the change to
-the value writer, and every view redraws from the result.
-
-One deliberate choice worth naming: interactive circuits can run two handlers at once, and a scoped
-`DbContext` cannot survive that. Every write and grid read takes a fresh context from
-`IDbContextFactory`, which is why a double-fired edit can never truncate a concurrent one.
-
----
-
-## Tech stack
-
-| Layer | Choice | Why |
-|---|---|---|
-| Runtime | **.NET 10 LTS** | The only supported stable release in this window |
-| UI | **Blazor Web App** — Interactive Server for dense surfaces, static SSR for auth and shell | The grid needs a persistent circuit; the login form must not have one |
-| Database | **PostgreSQL 17** via `Npgsql.EntityFrameworkCore.PostgreSQL` (MIT) | Chosen over MySQL, whose EF provider is GPLv2-with-FOSS-exception |
-| ORM | **EF Core 10**, with Dapper for reporting reads | Migrations for schema, hand-written SQL where projections get hot |
-| Identity | **ASP.NET Core Identity** + **OpenIddict 7** | Cookie auth for people, OAuth for machines |
-| Realtime | **SignalR**, in-process broadcast | No broker needed for single-node deployment |
-| Cache | **Redis** | Read caching, and the backplane when a second replica lands |
-| Sanitising | **HtmlSanitizer** (MIT) | Allow-list, not block-list |
-| Styling | **Tailwind CSS v4** with a token layer (`@theme`) | One source of truth for colour, type and shape; no bespoke component CSS |
-| Type | **Outfit** (+ Reenie Beanie on the landing page), self-hosted | One variable face for UI, data and headings, served from `wwwroot/fonts` — no CDN call |
-| Packaging | **Docker** multi-stage, non-root, Compose | On-prem, Windows Server or Linux |
-
-### Design
-
-The interface follows monday.com's visual language — violet primary, soft grey canvas,
-pill actions, a compact grid with solid status cells. Whatever the inspiration, the
-assets are ours: a plain "T" mark, hand-written SVG icons, and open-licence fonts.
-
-![Board](docs/assets/design-board.png)
-
-Tokens, component rules and the accessibility table live in **[docs/DESIGN.md](docs/DESIGN.md)**.
-
-The published API — auth, cursor pagination, idempotency, quotas and webhook delivery rules —
-is documented in **[docs/API.md](docs/API.md)**.
-
----
+[Channel setup, approval and recovery](docs/integrations.md) · [REST API](docs/API.md) · [MCP tools](docs/MCP.md)
 
 ## Quick start
 
-### With Docker (recommended)
+For local development, install the .NET 10 SDK specified in [global.json](global.json) and Docker with Compose. Run these commands from a terminal with Docker running.
 
 ```bash
 git clone https://github.com/djgene01/tuesday-com.git
 cd tuesday-com
-
-cp docker/.env.example docker/.env          # fill in every CHANGE ME
-# generate the IdP signing certificate: docs/runbooks/signing-certificate.md §1
-
-docker compose -f docker/compose.release.yaml --env-file docker/.env up -d --build
-curl -s http://127.0.0.1:8080/health/ready
-```
-
-Then open <http://127.0.0.1:8080>. The seeded demo workspace signs in with
-`admin@tuesday.local` / `Tuesday!Demo1` — **development credentials; change them before exposing
-anything.**
-
-> **Verify it actually works, not just that it is up.** Load the board page and confirm
-> `/_framework/blazor.web.js` returns `200 text/javascript`. A health check alone once hid an image
-> with no Blazor framework files at all.
-
-### From source
-
-Requires the .NET 10 SDK (pinned in `global.json`), plus PostgreSQL and Redis.
-
-```bash
-docker compose -f docker/compose.yaml up -d      # dependencies only
-
+docker compose -f docker/compose.yaml up -d --wait postgres redis
 dotnet restore Tuesday.slnx
-dotnet build   Tuesday.slnx -c Release
-dotnet test    Tuesday.slnx -c Release
-dotnet run --project src/Tuesday.Web             # http://127.0.0.1:5205
+dotnet run --project src/Tuesday.Web --launch-profile http
 ```
 
-Development configuration lives in `src/Tuesday.Web/appsettings.Development.json` and uses
-`127.0.0.1`, **not** `localhost` — on Windows `localhost` resolves to `::1` first while Docker
-publishes on IPv4 only, which shows up as a 2-second timeout. Production values come from the
-environment, and the app fails at start-up rather than at first use when one is missing.
+Open <http://localhost:5205> and sign in with `admin@tuesday.local` and `Tuesday!Demo1`. These credentials are for the local Development seed only. Open **Academy** for the walkthrough or **Workspace** for the sample boards. Hermes and external channel credentials are optional.
 
----
+The development dependencies listen on `127.0.0.1:5433` and `127.0.0.1:6379`. Check [readiness](http://localhost:5205/health/ready) if the app cannot reach them. To stop the dependencies while retaining their data, run `docker compose -f docker/compose.yaml down`.
 
-## Use it from Claude Code
+## Deployment
 
-The repository ships a Model Context Protocol server, so an agent can read boards, add items and
-comment without a browser:
+| Profile | Setup |
+| --- | --- |
+| Docker Compose | [Production first run](docs/runbooks/production-first-run.md) with PostgreSQL 17, Redis and persistent storage. |
+| Single managed .NET host | [Single-host guide](docs/runbooks/single-host.md) with SQLite, process-local SignalR and a private data directory. Use one app process. |
+| Multiple instances | [Replica guide](docs/runbooks/multi-instance.md) with a shared key ring, PostgreSQL and a Redis backplane. |
+
+For a **production Docker installation**, copy [the environment template](docker/.env.example) to `docker/.env`. Set the image tag, database password, client secret, signing certificate path and password. [Generate the signing certificate](docs/runbooks/signing-certificate.md) and supply `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` for the first tenant.
 
 ```bash
-dotnet build Tuesday.slnx -c Release
-export TUESDAY_API_TOKEN=tue_...        # Settings -> API tokens
-claude                                  # /mcp lists "tuesday" with four tools
+docker compose -f docker/compose.release.yaml --env-file docker/.env up -d --build
 ```
 
-`.mcp.json` is already wired to `src/Tuesday.Mcp`. Tools: `tuesday_list_boards`,
-`tuesday_list_items` (cursor-paged), `tuesday_create_item`, `tuesday_post_update`. The server is a
-client of the public API — the token's tenant and role decide what it can see. A matching skill lives
-at `.claude/skills/tuesday-mcp/SKILL.md`, and `docs/MCP.md` has the protocol and the limits.
+Put the loopback listener on port 8080 behind an HTTPS reverse proxy with WebSocket support. Sign in with the bootstrap account, remove both bootstrap values and recreate the app container. Check `/health/live`, `/health/ready` and an interactive board. Keep secrets and backups outside source control.
+
+[Backup and restore](docs/runbooks/backup-restore.md) · [Restore drill](docs/runbooks/restore-drill.md) · [Rollback](docs/runbooks/rollback.md)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Blazor pages and boards"] --> Web["Tuesday.Web"]
+    MCP["Tuesday.Mcp"] --> API["REST /api/v1"]
+    API --> Web
+    Web --> Data["Tenant-scoped services and EF Core"]
+    Worker["Tuesday.Worker"] --> Data
+    Data --> PG[("PostgreSQL or single-host SQLite")]
+    Web --> Cache[("Redis in PostgreSQL deployments")]
+    Web --> Files["File storage"]
+    Web --> Hermes["Optional private Hermes bridge"]
+    Web --> Channels["Approved outbound deliveries"]
+```
+
+- **Web** combines server-rendered pages, interactive Blazor boards and SignalR updates. ASP.NET Core Identity handles sign-in and TOTP. OpenIddict and scoped API tokens protect API access.
+- **Domain, Application and Contracts** define entities, permissions, projections and API types. **Infrastructure** provides EF Core persistence, tenant filters, queries, caching and storage.
+- **Automation** uses the standalone worker for scheduled board sweeps. The web host also runs background services for expert drafts and deal follow-ups.
+- **Developer tools** include a [stdio MCP server](docs/MCP.md) that uses the REST API. Set `TUESDAY_BASE_URL` and `TUESDAY_API_TOKEN` for the target instance. Its four tools list boards, page through items, create an item and post an update.
+
+[Design system](docs/DESIGN.md) · [API reference](docs/API.md) · [Dependency review](docs/licenses/README.md) · [Clean-room protocol](Development-Plans/11-Clean-Room-Protocol.md)
 
 ## Testing
 
+Run the full suite with the development services running. On Windows, [the portal test script](scripts/test-portal.ps1) can instead start disposable PostgreSQL and Redis containers on separate ports.
+
 ```bash
-dotnet test Tuesday.slnx -c Release
+dotnet build Tuesday.slnx -c Release
+dotnet test Tuesday.slnx -c Release --no-build
 ```
 
-| Suite | Tests | What it pins down |
-|---|---:|---|
-| `Tuesday.Tests.Unit` | 52 | Capability matrix, view projections, sanitiser, automation rule grammar, DI wiring |
-| `Tuesday.Tests.Isolation` | 38 | Cross-tenant access, projection consistency, dependency graphs, update threads |
-| `Tuesday.Tests.Integration` | 13 | Real pipeline boot, token issuance, MFA-gated grants, 404 rendering, API status codes |
-| **Total** | **103** | Warning-free build; `TreatWarningsAsErrors` is on |
-
-The isolation suite is the one to read first. It does not test that tenancy *works*; it tries to
-prove that it does **not**, by asking for rows it should never see.
-
----
-
-## Project layout
-
-```
-src/
-  Tuesday.Domain          Entities and rules, no framework references
-  Tuesday.Application     Read models, projections, permission snapshot
-  Tuesday.Infrastructure  EF Core, Redis, storage, query and automation services
-  Tuesday.Contracts       DTOs shared with API clients
-  Tuesday.Web             Blazor app, REST API, OAuth server, SignalR hub
-  Tuesday.Worker          Scheduled automation sweep
-tests/
-  Tuesday.Tests.Unit      Fast, no I/O
-  Tuesday.Tests.Isolation Tenancy and projection invariants
-  Tuesday.Tests.Integration Boots the real web pipeline
-docs/
-  runbooks/               Operational procedures with expected results
-  assets/                 Screenshots used above
-  STATUS.md               Phase-by-phase status and design notes
-Development-Plans/        Requirements, architecture, data model, phase plan, risk register
-```
-
----
-
-## Roadmap
-
-This is **0.9.0**, a release candidate. The honest limit list is in
-[`RELEASE-NOTES.md`](RELEASE-NOTES.md), and every open item maps to a gate in
-[`Development-Plans/10-Acceptance-Checklists.md`](Development-Plans/10-Acceptance-Checklists.md).
-
-| Area | Status |
-|---|---|
-| Boards, groups, typed columns, virtualised grid | ✅ shipped |
-| Five views — table, kanban, calendar, timeline, gantt | ✅ shipped |
-| Collaboration, attachments, notifications, search | ✅ shipped |
-| Automations, scheduled sweep, webhooks, REST API | ✅ shipped |
-| Identity, TOTP, OAuth 2.0 token server, API tokens | ✅ shipped |
-| Dashboard, health, logging, security headers, container | ✅ shipped |
-| Sub-items | ✅ inline expander, own column set with its own editor |
-| Drag reorder in the table grid | ✅ pointer drag and Alt+Arrow, including sub-item panels |
-| Performance checkpoints | ✅ 200 circuits on a 5k board: p95 416 ms to first row · 100k HTTP render p95 1.77 s |
-| Cursor pagination, idempotency keys, SSRF guard, webhook retries | ✅ shipped |
-| Nonce-based CSP, CycloneDX SBOM with reviewed allowlist, backup/restore drill | ✅ shipped |
-| Two replicas behind nginx, shared key ring, Redis realtime fan-out | ✅ shipped (`docker/compose.replicas.yaml`) |
-
----
+| Suite | Tests in 0.9.12 | Coverage |
+| --- | ---: | --- |
+| Unit | 107 | Permissions, projections, sanitising and automation rules |
+| Isolation | 39 | Cross-tenant access and data boundaries |
+| Integration | 73 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **219** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a PR:
-
-```bash
-dotnet build Tuesday.slnx -c Release   # must stay at zero warnings
-dotnet test  Tuesday.slnx -c Release   # must stay green
-```
-
-Two house rules: **every numeric value rendered into markup uses `CultureInfo.InvariantCulture`** (a
-decimal comma in an SVG path breaks the page), and **new behaviour needs a test that would fail
-without it**.
-
----
+Add a regression test for behaviour changes. Use invariant formatting for numbers in machine-readable markup. For UI changes, run `npm ci` and `npm run css` with Node.js 24, then include any regenerated stylesheet. Refresh affected [screenshots](docs/screenshots.md) using a local account with fictional data. CI treats build warnings as errors and checks the stylesheet, dependency list, tests and code for secrets.
 
 ## Licence
 
 [MIT](LICENSE) © 2026 djgene01
-
-Use it, fork it, sell it, ship it. If you build something on it, a link back is appreciated but not
-required.
