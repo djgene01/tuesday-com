@@ -544,6 +544,9 @@ app.Use(async (context, next) =>
 });
 
 app.MapOpenApi();
+app.MapPost("/api/v1/mcp", Tuesday.Web.Mcp.MainAgent.HandleAsync)
+    .RequireRateLimiting("api").ExcludeFromDescription();
+app.MapGet("/api/v1/mcp", () => Results.StatusCode(405)).ExcludeFromDescription();
 
 app.MapGet("/api/v1/boards", async (
     HttpContext http,

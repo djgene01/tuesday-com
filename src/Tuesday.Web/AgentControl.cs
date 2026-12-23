@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Tuesday.Domain.Auditing;
 using Tuesday.Domain.Collaboration;
 using Tuesday.Domain.Tenancy;
@@ -55,7 +55,7 @@ public sealed partial class ExpertDesk
     private bool Internal => tenant.Role is TenantRole.Admin or TenantRole.Member;
     public IQueryable<AgentPlan> Plans => db.Set<AgentPlan>().Where(p => p.OwnerId == tenant.UserId && Internal);
 
-    public async Task<bool> ConfigureAsync(string expert, AgentSettings input, bool run)
+    public async Task<bool> ConfigureAsync(string expert, AgentSettings input, bool run, bool preservePause = false)
     {
         if (!Internal || !Team.Any(x => x.Role == expert) || (run && !hermes.Ready)
             || string.IsNullOrWhiteSpace(input.Mission) || input.Mission.Length > 2000 || input.Knowledge?.Length > 3000
@@ -80,7 +80,7 @@ public sealed partial class ExpertDesk
         plan.Pipeline = input.Pipeline;
         plan.Copy = input.Copy;
         plan.Handoff = input.Handoff ?? "";
-        plan.Paused = false;
+        if (!preservePause || run) plan.Paused = false;
         plan.Revision++;
         plan.Advance(DateTimeOffset.UtcNow);
         if (run) Queue(plan, "Manual");

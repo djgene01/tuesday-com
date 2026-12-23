@@ -6,6 +6,9 @@
 @using Tuesday.Web.Security
 @attribute [Authorize]
 @inject ApiTokenService Tokens
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Tuesday.Domain.Tenancy
 @inject ITenantContext Tenant
 @inject TenantContextBootstrapper Bootstrapper
 @inject ToastService Toasts
@@ -20,21 +23,59 @@
         </Subtitle>
     </PageHeader>
 
+    @if (Tenant.Role == TenantRole.Admin)
+    {
+        <section class="ui-card p-5 mb-4" id="mcp">
+            <h2 class="ui-card-title">Connect your main agent</h2>
+            <p class="mt-2 text-sm">Choose an MCP token below. Add a Streamable HTTP server named <strong>tuesday</strong> in your agent and use this URL.</p>
+            <div class="mt-3 flex flex-wrap items-center gap-3 rounded bg-surface-2 p-3">
+                <code class="select-all break-all flex-1">@Endpoint</code>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyUrl">Copy URL</Button>
+            </div>
+            <p class="mt-3 text-sm">Choose Bearer authentication and store the token in the client’s secret settings. If it asks for a header, use <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+            <p class="mt-3 text-sm">Start with <strong>Run tuesday_overview and list my agents. Tell me what needs attention.</strong></p>
+            <details class="mt-3 text-sm"><summary>Hermes Agent setup</summary>
+                <p>Save TUESDAY_MCP_TOKEN in the main agent’s private environment. Merge this entry into its config.yaml and restart the client. Keep the portal’s drafting agents separate.</p>
+                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@HermesExample</pre>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyHermes">Copy Hermes configuration</Button>
+            </details>
+            <details class="mt-3 text-sm"><summary>JSON configuration for other clients</summary>
+                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@Example</pre>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyExample">Copy configuration</Button>
+                Store the token as TUESDAY_MCP_TOKEN. Never paste it into a conversation.
+            </details>
+        </section>
+    }
     <section class="ui-card p-5" aria-labelledby="new-token-title">
         <h2 id="new-token-title" class="ui-card-title">Create a token</h2>
         <form class="mt-3 flex flex-wrap items-start gap-3" @onsubmit="IssueAsync" @onsubmit:preventDefault>
-            <Field Label="Token name" For="token-name" Hint="Requests are limited to 120 per minute per token." Class="min-w-[14rem] flex-1">
+            @if (Tenant.Role == TenantRole.Admin)
+            {
+                <Field Label="Access" For="token-scope">
+                    <select class="ui-input" id="token-scope" @bind="_scope">
+                        <option value="api">Standard REST API</option>
+                        <option value="read">MCP · Read only</option>
+                        <option value="manage">MCP · Manage</option>
+                    </select>
+                </Field>
+            }
+            <Field Label="Token name" For="token-name" Hint="Use a different name for each client." Class="min-w-[14rem] flex-1">
                 <input id="token-name" type="text" @bind="_name" @bind:event="oninput" placeholder="e.g. CI import"
                        aria-describedby="@Field.DescribedBy("token-name")" class="ui-input" maxlength="100" />
             </Field>
             <Button Type="submit" Class="sm:mt-5" IconStart="IconName.Plus" Busy="_issuing"
                     Disabled="@(string.IsNullOrWhiteSpace(_name) || _busy)">Create token</Button>
         </form>
+        @if (_scope != "api")
+        {
+            <p class="mt-2 text-sm">Both MCP modes can read company data and your private agents. Manage can edit records, change models, schedule runs and consume provider credits. External delivery and access grants stay in the portal.</p>
+        }
     </section>
 
     @if (_issued is not null)
     {
         <Alert Kind="AlertKind.Success" Title="Copy it now — it is not shown again." Class="mt-4">
+            <Button Variant="ButtonVariant.Ghost" @onclick="CopyToken">Copy token</Button>
             <code class="mt-1.5 block select-all break-all rounded bg-surface px-2 py-1.5 text-xs text-ink ring-1 ring-inset ring-ok/20">@_issued</code>
         </Alert>
     }
@@ -65,6 +106,10 @@
                     <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
                         <Icon Name="IconName.Key" Class="h-4 w-4 shrink-0 text-ink-soft" />
                         <span class="text-sm font-medium text-ink">@row.Name</span>
+                        @if (row.Prefix.StartsWith("tm", StringComparison.Ordinal))
+                        {
+                            <span class="ui-pill ui-pill-neutral">@(row.Prefix.StartsWith("tmw_", StringComparison.Ordinal) ? "MCP · Manage" : "MCP · Read only")</span>
+                        }
                         <code class="text-xs text-ink-soft">@row.Prefix…</code>
                         <span class="ui-pill @(row.IsActive ? "ui-pill-ok" : "ui-pill-neutral")">@(row.IsActive ? "Active" : "Revoked")</span>
                         <span class="text-xs text-ink-soft">Created @row.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</span>
@@ -89,6 +134,28 @@
 </ConfirmDialog>
 
 @code {
+    private string HermesExample => "mcp_servers:\n  tuesday:\n    url: \"" + Endpoint +
+        "\"\n    headers:\n      Authorization: \"Bearer ${TUESDAY_MCP_TOKEN}\"";
+    private Task CopyHermes() => CopyAsync(HermesExample);
+    private Task CopyUrl() => CopyAsync(Endpoint);
+    private Task CopyExample() => CopyAsync(Example);
+    private Task CopyToken() => CopyAsync(_issued ?? "");
+    private async Task CopyAsync(string value)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            Toasts.Success("Copied to clipboard.");
+        }
+        catch (JSException) { Toasts.Show("Select the text and copy it manually.", AlertKind.Error); }
+    }
+
+    private string _scope = "api";
+    private string Endpoint => Navigation.ToAbsoluteUri("/api/v1/mcp").AbsoluteUri;
+    private string Example => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        mcpServers = new { tuesday = new { type = "http", url = Endpoint, headers = new { Authorization = "Bearer ${TUESDAY_MCP_TOKEN}" } } }
+    }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     private IReadOnlyList<ApiTokenRow>? _rows;
     private string _name = string.Empty;
     private string? _issued;
@@ -101,6 +168,7 @@
     protected override async Task OnInitializedAsync()
     {
         await Bootstrapper.EnsureResolvedAsync();
+        if (Tenant.Role == TenantRole.Admin && Navigation.Uri.EndsWith("#mcp", StringComparison.Ordinal)) _scope = "read";
         await LoadAsync();
     }
 
@@ -129,12 +197,14 @@
         try
         {
             var name = _name.Trim();
-            var (plaintext, _) = await Tokens.IssueAsync(tenantId, userId, name);
-            _issued = plaintext;
+            _issued = null;
+            _issued = _scope == "api" ? (await Tokens.IssueAsync(tenantId, userId, name)).Plaintext
+                : await Tokens.IssueMcpAsync(tenantId, userId, name, _scope == "manage");
             _name = string.Empty;
             await LoadAsync();
             Toasts.Success($"Token \"{name}\" created.");
         }
+        catch (UnauthorizedAccessException) { _error = "Only a current administrator may create an MCP token."; }
         finally
         {
             _busy = false;
@@ -162,6 +232,7 @@
         _busy = true;
         try
         {
+            _issued = null;
             await Tokens.RevokeAsync(userId, row.Id);
             await LoadAsync();
             Toasts.Success($"Token \"{row.Name}\" revoked.");

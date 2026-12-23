@@ -1,0 +1,115 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Tuesday.Application.Tenancy;
+using Tuesday.Domain.Tenancy;
+using Tuesday.Domain.Workspaces;
+using Tuesday.Infrastructure.Automations;
+using Tuesday.Infrastructure.Persistence;
+using Tuesday.Web.Mcp;
+
+namespace Tuesday.Tests.Integration;
+
+public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
+{
+    private readonly Guid company = Guid.NewGuid(), owner = Guid.NewGuid();
+    private readonly TenantContext tenant = new();
+    private readonly DbContextOptions<TuesdayDbContext> options = new DbContextOptionsBuilder<TuesdayDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+    private ApiTokenService Tokens => new(this);
+    public TuesdayDbContext CreateDbContext() => new(options, tenant);
+
+    private async Task<string> Issue(bool manage)
+    {
+        tenant.Resolve(company, owner, TenantRole.Admin);
+        await using var db = CreateDbContext();
+        db.Add(Membership.Create(company, owner, TenantRole.Admin));
+        await db.SaveChangesAsync();
+        return await Tokens.IssueMcpAsync(company, owner, "Test", manage);
+    }
+
+    private async Task<JsonElement> Rpc(string token, string method, object args, int expected = 200, string? origin = null)
+    {
+        tenant.Clear();
+        await using var provider = new ServiceCollection().AddLogging().AddScoped(_ => CreateDbContext()).BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        http.Request.Headers.Authorization = "Bearer " + token;
+        if (origin != null) http.Request.Headers.Origin = origin;
+        http.Request.ContentType = "application/json";
+        http.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { jsonrpc = "2.0", id = 9, method, @params = args }));
+        http.Response.Body = new MemoryStream();
+        var result = await MainAgent.HandleAsync(http, Tokens, tenant);
+        await result.ExecuteAsync(http);
+        Assert.Equal(expected, http.Response.StatusCode);
+        if (expected != 200) return default;
+        http.Response.Body.Position = 0;
+        return await JsonSerializer.DeserializeAsync<JsonElement>(http.Response.Body);
+    }
+
+    [Fact]
+    public async Task ReadOnlyDiscoveryAndInvocationHaveTheSameBoundary()
+    {
+        var read = await Issue(false);
+        Assert.Null(await Tokens.AuthenticateAsync(read));
+        var init = await Rpc(read, "initialize", new { protocolVersion = "2025-06-18" });
+        Assert.Equal("2025-06-18", init.GetProperty("result").GetProperty("protocolVersion").GetString());
+        var list = await Rpc(read, "tools/list", new { });
+        var tools = list.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
+        Assert.Contains(tools, x => x.GetProperty("name").GetString() == "tuesday_list_agents");
+        Assert.All(tools, x => Assert.True(x.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()));
+        var blocked = await Rpc(read, "tools/call", new { name = "tuesday_save_company", arguments = new { name = "Blocked" } });
+        Assert.Equal(-32602, blocked.GetProperty("error").GetProperty("code").GetInt32());
+        await using var db = CreateDbContext();
+        Assert.Empty(db.Set<Company>());
+    }
+
+    [Fact]
+    public async Task TokensAreSeparatedRevocableAndRecheckMembership()
+    {
+        var manage = await Issue(true);
+        var (api, _) = await Tokens.IssueAsync(company, owner, "Old integration");
+        await Rpc(api, "tools/list", new { }, 401);
+        await Rpc(manage, "tools/list", new { }, 403, "https://untrusted.invalid");
+        await using var db = CreateDbContext();
+        var member = await db.Memberships.IgnoreQueryFilters().SingleAsync();
+        member.ChangeRole(TenantRole.Member);
+        await db.SaveChangesAsync();
+        await Rpc(manage, "tools/list", new { }, 403);
+        tenant.Resolve(company, owner, TenantRole.Member);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tokens.IssueMcpAsync(company, owner, "Denied", true));
+        member.ChangeRole(TenantRole.Admin);
+        await db.SaveChangesAsync();
+        await Rpc(manage, "tools/list", new { });
+        var row = (await Tokens.ListAsync(owner)).Single(x => x.Name == "Test");
+        Assert.True(await Tokens.RevokeAsync(owner, row.Id));
+        await Rpc(manage, "tools/list", new { }, 401);
+    }
+
+    [Fact]
+    public async Task WritesAreValidatedScopedAndAudited()
+    {
+        var token = await Issue(true);
+        var invalid = await Rpc(token, "tools/call", new { name = "tuesday_save_company", arguments = new { name = "X", tenant_id = Guid.NewGuid() } });
+        Assert.True(invalid.GetProperty("result").GetProperty("isError").GetBoolean());
+        var ok = await Rpc(token, "tools/call", new { name = "tuesday_save_company", arguments = new { name = "North" } });
+        Assert.False(ok.GetProperty("result").GetProperty("isError").GetBoolean());
+        var id = ok.GetProperty("result").GetProperty("structuredContent").GetProperty("id").GetGuid();
+        await using var db = CreateDbContext();
+        var record = await db.Set<Company>().SingleAsync();
+        Assert.Equal(company, record.TenantId);
+        Assert.Equal(id, record.Id);
+        Assert.Equal("tuesday_save_company", (await db.AuditEntries.SingleAsync()).EntityId);
+        var other = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        tenant.Resolve(other, second, TenantRole.Admin);
+        db.Add(Membership.Create(other, second, TenantRole.Admin));
+        await db.SaveChangesAsync();
+        var foreign = await Tokens.IssueMcpAsync(other, second, "Other company", true);
+        var denied = await Rpc(foreign, "tools/call", new { name = "tuesday_save_company", arguments = new { id, name = "Wrong company" } });
+        Assert.True(denied.GetProperty("result").GetProperty("isError").GetBoolean());
+        var result = await Rpc(foreign, "tools/call", new { name = "tuesday_list_companies" });
+        Assert.DoesNotContain("North", result.ToString());
+    }
+}

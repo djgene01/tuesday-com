@@ -28,6 +28,17 @@ public sealed class ApiTokenService(IDbContextFactory<TuesdayDbContext> contextF
         return (plaintext, token.Id);
     }
 
+    public async Task<string> IssueMcpAsync(Guid tenantId, Guid userId, string name, bool manage)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        if (!await db.Memberships.AnyAsync(m => m.UserId == userId && m.TenantId == tenantId && m.Role == TenantRole.Admin))
+            throw new UnauthorizedAccessException();
+        var (token, value) = ApiToken.Issue(tenantId, userId, name, manage ? "tmw_" : "tmr_");
+        db.ApiTokens.Add(token);
+        await db.SaveChangesAsync();
+        return value;
+    }
+
     public async Task<IReadOnlyList<ApiTokenRow>> ListAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +73,11 @@ public sealed class ApiTokenService(IDbContextFactory<TuesdayDbContext> contextF
     /// <summary>Returns the owner and role for a live token, or null. Never throws on a bad token.</summary>
     public async Task<(Guid UserId, Guid TenantId, TenantRole Role)?> AuthenticateAsync(
         string? plaintext,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool mcp = false)
     {
-        if (string.IsNullOrWhiteSpace(plaintext) || !plaintext.StartsWith("tue_", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(plaintext) || (mcp
+            ? !(plaintext.StartsWith("tmr_", StringComparison.Ordinal) || plaintext.StartsWith("tmw_", StringComparison.Ordinal))
+            : !plaintext.StartsWith("tue_", StringComparison.Ordinal)))
         {
             return null;
         }

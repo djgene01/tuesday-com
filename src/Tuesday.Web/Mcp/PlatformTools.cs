@@ -1,0 +1,123 @@
+using Microsoft.EntityFrameworkCore;
+using Tuesday.Domain.Tenancy;
+using Tuesday.Domain.Workspaces;
+using Tuesday.Infrastructure.Queries;
+
+namespace Tuesday.Web.Mcp;
+
+public sealed partial class MainAgent
+{
+    private void PlatformTools()
+    {
+        SalesTools();
+        MarketingTools();
+        Add("overview", "Start here. Get business KPIs, overdue work, pending decisions, provider readiness and next tools. Default 90 days.", false, async a =>
+        {
+            var days = a.Int("days", 90);
+            Check(ExecutiveDesk.Window(days), "Choose 30, 90 or 365 days.");
+            var r = await Get<ExecutiveDesk>().ReportAsync(days, 1);
+            return new
+            {
+                access = manage ? "manage" : "read",
+                r.Today,
+                r.Days,
+                currency = "ZAR",
+                timezone = "Africa/Johannesburg",
+                r.Won,
+                r.Wins,
+                r.Losses,
+                r.Open,
+                r.Forecast,
+                r.WinRate,
+                r.Overdue,
+                r.Stale,
+                r.Spend,
+                r.Roi,
+                r.PendingPosts,
+                r.PendingCreative,
+                r.PendingDrafts,
+                decisions = r.Decisions.Take(10),
+                r.Checks,
+                hermesReady = Hermes.Ready,
+                managedProfiles = Hermes.Managed,
+                next = new[] { "tuesday_list_agents", "tuesday_list_runs", "tuesday_list_deals", "tuesday_list_campaigns", "tuesday_list_boards" },
+                portal = new { approvals = "/executive?view=approvals", integrations = "/integrations/settings", providers = "/agents/hermes", access = "/partners/manage" }
+            };
+        }, N("days", 365));
+        Add("list_partners", "Discover partner companies. Specify id to see shared campaigns, recent file names and guest count.", false, async a =>
+        {
+            var access = Get<PartnerAccess>();
+            if (a.Optional("id") is Guid id)
+            {
+                Check(await access.CanAccessAsync(id), "Partner unavailable.");
+                var space = Get<PartnerSpace>();
+                return new
+                {
+                    id,
+                    guests = (await space.GuestIdsAsync(id)).Length,
+                    campaigns = await space.PlansAsync(id),
+                    files = await space.RecentAsync(id),
+                    link = "/partners?partner=" + id
+                };
+            }
+            return a.Page((await access.CompaniesAsync()).Where(x => x.Name.Contains(a.Term, StringComparison.OrdinalIgnoreCase))
+                .Skip(a.Skip).Select(x => new { x.Id, x.Name }));
+        }, Id("id", false), Search, Take, Offset);
+        Add("save_partner", "Create an empty partner space or rename an existing one. Use the portal to grant access or share data.", true, async a =>
+        {
+            var access = Get<PartnerAccess>();
+            var id = a.Optional("id");
+            if (id != null) Check(await access.RenameAsync(id.Value, a.Text("name")), "Partner unavailable or name already used.");
+            else id = await access.CreateAsync(a.Text("name")) ?? throw new ToolException("Name unavailable.");
+            return new { id, link = "/partners/manage?partner=" + id };
+        }, S("name", 120, true), Id("id", false));
+        Add("list_integrations", "Connection status, outbox counts and follow-up status. Credentials and account secrets are never returned.", false, async a =>
+        {
+            var gateway = Get<ChannelGateway>();
+            var desk = Get<IntegrationDesk>();
+            return new
+            {
+                channels = Enum.GetValues<Channel>().Select(gateway.Describe).Select(x => new { x.Channel, x.Configured, x.Enabled, x.Expert }).ToArray(),
+                outbox = await desk.Outbox.GroupBy(x => x.State).Select(g => new { state = g.Key, count = g.Count() }).ToListAsync(ct),
+                rules = await desk.Rules.Select(x => new { x.Channel, x.Enabled, x.Revision }).ToListAsync(ct),
+                link = "/integrations/settings"
+            };
+        });
+        Add("list_outbox", "Inspect delivery requests and status. Admin approval and reconciliation stay in the portal.", false, async a =>
+        {
+            var q = Get<IntegrationDesk>().Outbox.AsNoTracking();
+            if (a.Has("state"))
+            {
+                var state = Enum.Parse<DeliveryState>(a.Text("state"));
+                q = q.Where(x => x.State == state);
+            }
+            return a.Page(await q.OrderByDescending(x => x.Created).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
+                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId }).ToListAsync(ct));
+        }, Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
+        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. Instagram requires image URL.", true, async a =>
+        {
+            var channel = Enum.Parse<Channel>(a.Text("channel"));
+            var form = new DraftInput
+            {
+                Recipient = a.Text("recipient"),
+                Subject = a.Text("subject"),
+                Body = a.Text("body"),
+                Image = a.Text("image"),
+                Revision = a.Int("revision")
+            };
+            Saved(await Get<IntegrationDesk>().QueueAsync(channel, form, a.Optional("creative_id"), a.Optional("deal_id")));
+            return new { id = Tracked<Delivery>().Id, status = "Review", link = "/integrations?view=outbox" };
+        }, Choice("channel", Enum.GetNames<Channel>(), true), S("recipient", 254), S("subject", 160), S("body", 6000),
+            Id("creative_id", false), Id("deal_id", false), N("revision"), S("image", 2048));
+        Add("academy", "Find training guides and portal routes. Pass a lesson id for the steps.", false, a =>
+        {
+            var id = a.Text("lesson");
+            var lessons = AcademyCatalog.For(TenantRole.Admin).Where(x => id == "" || x.Id == id)
+                .Select(x => new { x.Id, x.Title, x.Summary, x.Url, x.Destination, steps = id == "" ? null : x.Steps });
+            return Task.FromResult<object>(new { lessons });
+        }, S("lesson", 100));
+    }
+
+    // Services share the request's scoped context. Return the exact write, never a global "latest" row.
+    private T Tracked<T>() where T : class => db.ChangeTracker.Entries<T>().Single().Entity;
+}

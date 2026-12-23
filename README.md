@@ -63,6 +63,12 @@ Choose **Experts** to configure a Marketing Director, Sales Director, Social Med
 
 [Expert setup and schedules](docs/agents.md) · [ChatGPT sign-in](docs/integrations.md#personal-chatgpt-subscription) · [Private Hermes service](docs/runbooks/hermes-profiles.md) · [Local model setup](docs/phase-3.md)
 
+## Connect your main agent
+
+Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a ready-to-use Hermes configuration. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
+
+The [MCP guide](docs/MCP.md) covers all 34 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
+
 ## Integrations and automation
 
 Admins configure accounts in **Integrations → Manage connections**. Each channel needs its own credentials, provider permissions and delivery setting.
@@ -116,7 +122,8 @@ Put the loopback listener on port 8080 behind an HTTPS reverse proxy with WebSoc
 ```mermaid
 flowchart LR
     UI["Blazor pages and boards"] --> Web["Tuesday.Web"]
-    MCP["Tuesday.Mcp"] --> API["REST /api/v1"]
+    MCP["Main agent or Tuesday.Mcp"] --> Web
+    API["REST /api/v1"]
     API --> Web
     Web --> Data["Tenant-scoped services and EF Core"]
     Worker["Tuesday.Worker"] --> Data
@@ -130,7 +137,7 @@ flowchart LR
 - **Web** combines server-rendered pages, interactive Blazor boards and SignalR updates. ASP.NET Core Identity handles sign-in and TOTP. OpenIddict and scoped API tokens protect API access.
 - **Domain, Application and Contracts** define entities, permissions, projections and API types. **Infrastructure** provides EF Core persistence, tenant filters, queries, caching and storage.
 - **Automation** uses the standalone worker for scheduled board sweeps. The web host also runs background services for expert drafts and deal follow-ups.
-- **Developer tools** include a [stdio MCP server](docs/MCP.md) that uses the REST API. Set `TUESDAY_BASE_URL` and `TUESDAY_API_TOKEN` for the target instance. Its four tools list boards, page through items, create an item and post an update.
+- **Developer tools** include the [hosted MCP endpoint and optional stdio bridge](docs/MCP.md). The bridge also supports the original four board tools for standard API tokens.
 
 [Design system](docs/DESIGN.md) · [API reference](docs/API.md) · [Dependency review](docs/licenses/README.md) · [Clean-room protocol](Development-Plans/11-Clean-Room-Protocol.md)
 
@@ -147,8 +154,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 73 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **219** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 76 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **222** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

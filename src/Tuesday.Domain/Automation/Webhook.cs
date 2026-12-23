@@ -141,9 +141,10 @@ public sealed class ApiToken : ITenantOwned
 
     public bool IsActive => RevokedAt is null;
 
-    public static (ApiToken Token, string Plaintext) Issue(Guid tenantId, Guid userId, string name)
+    public static (ApiToken Token, string Plaintext) Issue(Guid tenantId, Guid userId, string name, string prefix = "tue_")
     {
-        var plaintext = "tue_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        if (prefix is not ("tue_" or "tmr_" or "tmw_")) throw new ArgumentException(nameof(prefix));
+        var plaintext = prefix + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
         var token = new ApiToken
