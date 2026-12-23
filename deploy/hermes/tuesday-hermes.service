@@ -1,0 +1,35 @@
+[Unit]
+Description=Tuesday private Hermes agent profiles
+After=network-online.target
+
+[Service]
+Type=simple
+User=tuesday-hermes
+Group=tuesday-hermes
+EnvironmentFile=/etc/tuesday-hermes.env
+Environment=HOME=/var/lib/tuesday-hermes
+Environment=TUESDAY_HOME=/var/lib/tuesday-hermes
+Environment=HERMES_HOME=/var/lib/tuesday-hermes
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/var/lib/tuesday-hermes
+StateDirectory=tuesday-hermes
+StateDirectoryMode=0700
+ExecStart=/opt/tuesday-hermes/start
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/agent365/.hermes/hermes-agent /home/agent365/.hermes/tools /home/agent365/.hermes/installs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+UMask=0077
+MemoryMax=1600M
+TasksMax=100
+
+[Install]
+WantedBy=multi-user.target

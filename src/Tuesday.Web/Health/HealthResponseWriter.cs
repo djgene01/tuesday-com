@@ -22,6 +22,7 @@ public static class HealthResponseWriter
 
         context.Response.ContentType = "application/json; charset=utf-8";
 
+        var showDetails = context.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment();
         var payload = new
         {
             status = report.Status.ToString(),
@@ -31,9 +32,9 @@ public static class HealthResponseWriter
             {
                 name = entry.Key,
                 status = entry.Value.Status.ToString(),
-                description = entry.Value.Description,
+                description = showDetails ? entry.Value.Description : null,
                 durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1),
-                error = entry.Value.Exception?.Message
+                error = showDetails ? entry.Value.Exception?.Message : null
             })
         };
 

@@ -1,0 +1,160 @@
+@page "/agents/hermes"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject HermesExperts Hermes
+@inject NavigationManager Nav
+
+<PageTitle>Hermes agents · Tuesday</PageTitle>
+<div class="agents hermes-hub">
+    <header>
+        <div>
+            <div class="eyebrow"><a href="/agents">AI EXPERTS</a> <span>/</span> HERMES</div>
+            <h1>Agents &amp; models</h1>
+            <p>Create private agents or choose a model for an existing expert.</p>
+        </div>
+        <div class="actions">
+            <a class="btn" href="/agents">Control centre</a>
+            <a class="btn" href="/experts">Ask an expert →</a>
+        </div>
+    </header>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (catalog == null)
+    {
+        <p class="notice">The private Hermes service is unavailable. <a href="/agents/hermes">Try again</a></p>
+    }
+    else
+    {
+        <div class="sectionTop engine">
+            <div class="person">
+                <span class="avatar violet"><Icon Name="IconName.Sparkle" Class="h-5 w-5" /></span>
+                <div><h3>Hermes Agent</h3><p>@catalog.Models.Length models · @(catalog.CodexConnected ? "ChatGPT and Nous" : "Nous catalogue") · Tools disabled</p></div>
+            </div>
+            <span class="status active">Hermes connected</span>
+        </div>
+        @if (Hermes.CanConnect)
+        {
+            <a class="btn" href="/integrations/settings?provider=Hermes">Manage Hermes connection →</a>
+            <a class="btn" href="/integrations/openai" data-enhance-nav="false">@(catalog.CodexConnected ? "Manage ChatGPT" : "Connect ChatGPT") →</a>
+        }
+        @if ((!catalog.Connected && !catalog.CodexConnected) || !Hermes.Ready)
+        {
+            <p class="notice">Model runs are unavailable. @(Hermes.CanConnect ? "Check the provider key and model access in connection settings." : "Ask your administrator to check model access.") You can still set up agents.</p>
+        }
+        else if (!catalog.Connected)
+        {
+            <p class="notice">Nous is offline. Choose a ChatGPT subscription model for each agent you want to run.</p>
+        }
+        @if (!catalog.Models.Contains(model))
+        {
+            <p class="notice">@model is unavailable. Reconnect the provider or choose another model to continue.</p>
+        }
+        <div class="hermes-grid">
+            <section class="panel">
+                <div class="sectionTop"><h2>@(editing ? "Agent settings" : "Create an agent")</h2>
+                    @if (editing) { <a href="/agents/hermes">+ New agent</a> }
+                </div>
+                <EditForm Model="form" method="post" FormName="profile" OnSubmit="Save">
+                    <input type="hidden" name="revision" value="@revision" />
+                    @if (editing) { <h3>@name</h3> }
+                    else { <label>Agent name<input name="name" required minlength="2" maxlength="60" placeholder="e.g. Product launch writer" value="@name" /></label> }
+                    <label>Model
+                        <select name="model" required value="@model">
+                            @if (!catalog.Models.Contains(model))
+                            {
+                                <option value="" selected disabled>Choose a new model</option>
+                            }
+                            @foreach (var group in catalog.Models.GroupBy(x => x.Split('/')[0]))
+                            {
+                                <optgroup label="@(group.Key == "openai-codex" ? "ChatGPT subscription" : "Nous · " + group.Key)">
+                                    @foreach (var id in group) { <option value="@id" selected="@(model == id)">@id</option> }
+                                </optgroup>
+                            }
+                        </select>
+                    </label>
+                    <p>Usage counts toward the selected provider’s plan. Changes apply to the next run, including scheduled briefs.</p>
+                    @if (builtin)
+                    {
+                        <label>Expert role</label><p>@HermesExperts.Roles[name]</p>
+                        @if (ExpertDesk.Team.Any(x => x.Role == name))
+                        { <a href="@("/agents?role=" + Uri.EscapeDataString(name))">Edit mission &amp; schedule →</a> }
+                    }
+                    else
+                    {
+                        <label>Instructions<textarea name="instructions" rows="6" required maxlength="1800" placeholder="Describe the audience, voice and deliverables. Leave out credentials and personal details.">@instructions</textarea></label>
+                    }
+                    <footer>
+                        @if (editing) { <a href="/agents/hermes">Cancel</a> }
+                        <button class="primary" type="submit">@(revision > 0 ? "Save changes" : "Create on Hermes")</button>
+                    </footer>
+                </EditForm>
+            </section>
+            <div>
+                <section class="panel roster">
+                    <div class="sectionTop"><h2>My Hermes agents</h2><span>@catalog.Agents.Length profiles</span></div>
+                    @if (catalog.Agents.Length == 0) { <p>Your agents will appear here. Only you can open their conversations.</p> }
+                    @foreach (var agent in catalog.Agents.OrderBy(x => x.Name))
+                    {
+                        <div class="row">
+                            <span class="avatar teal">@agent.Name[..1].ToUpperInvariant()</span>
+                            <div class="name"><h3>@agent.Name</h3><small>@agent.Model</small></div>
+                            <div class="controls"><a href="@Link(agent.Name)">Edit</a>
+                                <a class="btn" href="@("/experts?role=" + Uri.EscapeDataString(agent.Name))">Open →</a></div>
+                        </div>
+                    }
+                </section>
+                <section class="panel roster">
+                    <h2>Built-in experts</h2>
+                    <p>Experts without a profile use @catalog.DefaultModel. Select one to customise its model.</p>
+                    @foreach (var role in HermesExperts.Roles.Keys.Where(x => !catalog.Agents.Any(a => a.Name == x)))
+                    {
+                        <a class="sectionTop pick" href="@Link(role)">@role <span>Choose model →</span></a>
+                    }
+                </section>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Edit { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object form = new();
+    private HermesCatalog? catalog;
+    private bool editing, builtin;
+    private string name = "", model = "", instructions = "";
+    private int revision;
+    private string? error;
+    private static string Link(string name) => "/agents/hermes?edit=" + Uri.EscapeDataString(name);
+
+    protected override async Task OnInitializedAsync()
+    {
+        catalog = await Hermes.CatalogAsync(Http.RequestAborted);
+        if (catalog == null) return;
+        var profile = catalog.Agents.FirstOrDefault(a => a.Name == Edit);
+        builtin = Edit != null && HermesExperts.Roles.ContainsKey(Edit);
+        editing = builtin || profile != null;
+        name = editing ? Edit! : "";
+        model = profile?.Model ?? catalog.DefaultModel;
+        instructions = profile?.Instructions ?? "";
+        revision = profile?.Revision ?? 0;
+    }
+
+    private async Task Save()
+    {
+        if (catalog == null) return;
+        var fields = await Http.Request.ReadFormAsync();
+        if (!editing) name = fields["name"].ToString().Trim();
+        model = fields["model"].ToString();
+        instructions = fields["instructions"].ToString().Trim();
+        try
+        {
+            if ((editing || !HermesExperts.Roles.ContainsKey(name)) &&
+                int.TryParse(fields["revision"], out var posted) && revision == posted &&
+                await Hermes.SaveProfileAsync(name, model, instructions, posted, Http.RequestAborted))
+            { Nav.NavigateTo(Link(name)); return; }
+            error = "Use a unique agent name, choose a listed model and check your instructions. Reload if the profile changed.";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        { error = "Hermes did not confirm this change. Refresh to check the profile."; }
+    }
+
+}

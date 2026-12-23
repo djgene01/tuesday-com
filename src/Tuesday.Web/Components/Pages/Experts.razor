@@ -1,0 +1,245 @@
+﻿@page "/experts"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Application.Tenancy
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject Tuesday.Infrastructure.Persistence.TuesdayDbContext Db
+@inject ExpertDesk Desk
+@inject HermesExperts Hermes
+@inject WorkspaceQueries Boards
+@inject ITenantContext Tenant
+@inject NavigationManager Nav
+
+<PageTitle>Experts · Tuesday</PageTitle>
+<div class="studio @(agentReview ? "agent-review" : "")">
+    <header><div><small>HERMES / PRIVATE</small><h1>@(agentReview ? "Expert draft" : "Experts")</h1></div>
+        <a href="/agents">Control centre</a>
+        @if (Hermes.Managed) { <a href="/agents/hermes">Agents &amp; models</a> }
+        @if (!agentReview) { <a href="@Url">Refresh</a> }
+    </header>
+    <div class="columns">
+        <aside>
+            @if (agentReview)
+            {
+                <article>
+                    <small>PRIVATE REVIEW</small>
+                    <h2>Check the facts</h2>
+                    <p>Compare names, dates, claims and amounts with the original records before sharing anything.</p>
+                    <a class="back" href="/marketing">Marketing hub →</a>
+                    <a class="back" href="/sales">Sales pipeline →</a>
+                    @if (selected?.ParentId != null)
+                    {
+                        <a class="back" href="/experts?role=Marketing%20Director&turn=@selected.ParentId">Director’s brief →</a>
+                    }
+                </article>
+                <a href="/agents?view=review">← All approvals</a>
+            }
+            else
+            {
+                @foreach (var role in profiles.Keys.Concat(HermesExperts.ConversationRoles).Append(Current).Distinct())
+                {
+                    <a class="@(role == Current ? "chosen" : "")" href="@Link(role)">
+                        <strong>✦ @role</strong><p>@(profiles.GetValueOrDefault(role)?.Model ?? HermesExperts.Roles.GetValueOrDefault(role))</p>
+                    </a>
+                }
+            }
+        </aside>
+        <section>
+            @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+            @if (selected != null)
+            {
+                <article>
+                    @if (selected.PlanId != null) { <h2>@selected.Expert</h2> }
+                    @if (agentReview)
+                    {
+                        <small>@selected.State · @selected.Due.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST</small>
+                    }
+                    else { <small>@selected.State · @selected.Due.ToString("dd MMM yyyy HH:mm") UTC</small> }
+                    @if (selected.PlanId != null) { <p>@selected.Brief</p> } else { <h2>@selected.Brief</h2> }
+                    @if (selected.PlanId != null)
+                    {
+                        <p>@selected.Trigger · <a href="/agents?view=history">Run history</a></p>
+                    }
+                    @if (selected.Outcome != null) { <p>@selected.Outcome</p> }
+                    @if (selected.State is DraftState.Review or DraftState.Scheduled)
+                    {
+                        @if (selected.State == DraftState.Review && selected.Expert is not ("Sales Director" or "Executive Assistant"))
+                        {
+                            <a href="/marketing?view=edit&draft=@selected.Id">Use saved response in Creative studio →</a>
+                        }
+                        @if (selected.State == DraftState.Review && (HermesExperts.ConversationRoles.Contains(selected.Expert) || selected.Expert == "Sales Director"))
+                        {
+                            <a href="/integrations?view=compose&turn=@selected.Id">Adapt saved draft for email or WhatsApp →</a>
+                        }
+                        <EditForm Model="Decision" FormName="decision" OnValidSubmit="Decide" method="post">
+                            @if (selected.State == DraftState.Review)
+                            {
+                                <label>Review draft<InputTextArea rows="10" @bind-Value="Decision.Text" maxlength="10000" /></label>
+                                <label>Item title<InputText @bind-Value="Decision.Title" maxlength="200" /></label>
+                                <label>Internal board<InputSelect @bind-Value="Decision.Board">
+                                    <option value="@Guid.Empty">Choose a board</option>
+                                    @foreach (var board in destinations)
+                                    {
+                                        <option value="@board.Id">@board.WorkspaceName / @board.Name</option>
+                                    }
+                                </InputSelect></label>
+                                <p>Approval creates an item in the first group and posts your edited text as an update visible to board readers.</p>
+                                @if (destinations.Any())
+                                {
+                                    <button type="submit" name="action" value="publish">Approve and publish</button>
+                                }
+                                else
+                                {
+                                    <p><a href="/workspace#new-board">Create an internal board</a> with a group and no guest grants to publish.</p>
+                                }
+                            }
+                            <button class="quiet" type="submit" name="action" value="dismiss">@(selected.State == DraftState.Scheduled ? "Cancel task" : "Dismiss")</button>
+                        </EditForm>
+                    }
+                    else
+                    {
+                        <div class="copy">@selected.Answer</div>
+                        @if (selected.State == DraftState.Failed && selected.Outcome == null) { <p>Generation failed. Check your connection and submit a new brief.</p> }
+                        @if (selected.PublishedBoard != null) { <a href="/board/@selected.PublishedBoard">Open board ↗</a> }
+                    }
+                    @if (selected.PlanId == null) { <a class="back" href="@Url">Back to conversation</a> } else { <a class="back" href="/agents">Back to control centre</a> }
+                </article>
+            }
+            else
+            {
+                <article>
+                    <h2>@Current</h2>
+                    <p>Only you can open this conversation. Hermes receives your brief, guidance and up to four recent drafts in this thread, excluding dismissed drafts.</p>
+                    <EditForm Model="Prompt" FormName="prompt" OnValidSubmit="Send" method="post">
+                        <label>Message<InputTextArea rows="4" @bind-Value="Prompt.Brief" maxlength="2000" required placeholder="Ask a question or refine your previous draft…" /></label>
+                        <details><summary>Specialist knowledge · @(string.IsNullOrEmpty(Prompt.Guidance) ? "Add guidance" : "Saved")</summary>
+                            <label>Audience, product facts and voice<InputTextArea rows="4" maxlength="3000" @bind-Value="Prompt.Guidance" /></label>
+                            <p>Saved with each request and reused for this expert.</p>
+                        </details>
+                        <label>Run once at (UTC) · leave blank for now<input type="datetime-local" name="Prompt.When" value="@Prompt.When" /></label>
+                        @if (!Hermes.Ready) { <p>Connect a model provider in Hermes settings to start drafting.</p> }
+                        <button type="submit" disabled="@(!Hermes.Ready)">✦ Submit brief</button>
+                    </EditForm>
+                </article>
+                <h2>Conversation</h2>
+                @if (turns.Count == 0) { <article>Your first draft will appear here.</article> }
+                @foreach (var t in turns)
+                {
+                    <a class="entry" href="@($"{Url}&turn={t.Id}")">
+                        <small>@t.State · @t.Due.ToString("dd MMM yyyy HH:mm") UTC</small>
+                        <strong>@t.Brief</strong><p>@t.Answer</p>
+                    </a>
+                }
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public Guid? Campaign { get; set; }
+    [SupplyParameterFromQuery] public string? Via { get; set; }
+    [SupplyParameterFromQuery] public bool Pipeline { get; set; }
+    [SupplyParameterFromQuery] public string? Role { get; set; }
+    [SupplyParameterFromQuery] public Guid? Turn { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "prompt")] private Request Prompt { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "decision")] private Review Decision { get; set; } = new();
+    private Dictionary<string, HermesProfile> profiles = new();
+    private string Current => Role != null && (HermesExperts.Roles.ContainsKey(Role) || profiles.ContainsKey(Role)) ? Role : HermesExperts.Roles.Keys.First();
+    private static string Link(string role) => "/experts?role=" + Uri.EscapeDataString(role);
+    private string Url => Link(Current);
+    private List<ExpertTurn> turns = [];
+    private ExpertTurn? selected;
+    private bool agentReview => selected?.PlanId != null;
+    private IEnumerable<BoardCard> destinations = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Hermes.CatalogAsync(Http.RequestAborted) is { } catalog)
+            profiles = catalog.Agents.ToDictionary(x => x.Name);
+        var query = Desk.Mine.Where(t => t.Expert == Current);
+        if (Turn == null)
+        {
+            if (HttpMethods.IsGet(Http.Request.Method) && Enum.TryParse<Channel>(Via, out var channel)
+                && Enum.IsDefined(channel) && HermesExperts.ConversationRoles.Contains(Current))
+            {
+                var format = ChannelGateway.Mail(channel) ? "a short email" :
+                    ChannelGateway.Social(channel) ? "a social post" : "a short reply to a customer enquiry";
+                Prompt.Brief = $"Draft {format} for {channel}. Return only the message body. Ask for missing details instead of inventing facts.\nAudience and goal: ";
+            }
+            turns = await query.Where(t => t.PlanId == null).OrderByDescending(t => t.Created).Take(100).ToListAsync();
+            if (Campaign != null && HttpMethods.IsGet(Http.Request.Method))
+            {
+                var plan = await Db.Set<Campaign>().SingleOrDefaultAsync(c => c.Id == Campaign);
+                if (plan != null)
+                {
+                    var brief = $"Campaign {plan.Name}. {plan.Brief}";
+                    Prompt.Brief = brief[..Math.Min(brief.Length, 2000)];
+                }
+            }
+            if (Pipeline && Current == "Sales coach" && HttpMethods.IsGet(Http.Request.Method))
+            {
+                var deals = (await Db.Set<Deal>().AsNoTracking().ToListAsync()).Where(d => d.Open).ToList();
+                var summary = string.Join("; ", deals.GroupBy(d => d.Stage).Select(g => $"{g.Key} {g.Count()} deals worth R{g.Sum(d => d.Value):N2}"));
+                Prompt.Brief = $"Recommend three actions for the sales team this week. Identify pipeline risks. Open deals in ZAR: {summary}. Weighted forecast R{deals.Sum(d => d.Forecast):N2}. {deals.Count(d => d.FollowUp <= Tuesday.Infrastructure.Queries.SalesBook.Today)} follow-ups due or overdue.";
+            }
+            if (HttpMethods.IsGet(Http.Request.Method)) Prompt.Guidance = turns.FirstOrDefault()?.Guidance ?? "";
+            return;
+        }
+        selected = await query.SingleOrDefaultAsync(t => t.Id == Turn);
+        if (selected == null) { error = "Draft unavailable."; return; }
+        if (HttpMethods.IsGet(Http.Request.Method))
+        {
+            Decision.Text = selected.Answer ?? "";
+            Decision.Title = agentReview ? $"{selected.Expert} · {selected.Created.ToOffset(TimeSpan.FromHours(2)):dd MMM yyyy}"
+                : selected.Brief[..Math.Min(selected.Brief.Length, 120)];
+        }
+        var eligible = await Db.ItemGroups.Where(g => !Db.BoardGrants.Any(a => a.BoardId == g.BoardId))
+            .Select(g => g.BoardId).Distinct().ToListAsync();
+        destinations = (await Boards.GetVisibleBoardsAsync(Tenant.UserId!.Value, Tenant.Role!.Value))
+            .Where(b => b.CanEdit && b.Type != BoardType.Shareable && eligible.Contains(b.Id));
+    }
+
+    private async Task Send()
+    {
+        if (Role != null && Role != Current) { error = "This Hermes agent is unavailable. Refresh and try again."; return; }
+        DateTimeOffset? due = null;
+        if (!string.IsNullOrWhiteSpace(Prompt.When))
+        {
+            if (!DateTimeOffset.TryParseExact(Prompt.When, "yyyy-MM-dd'T'HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+            { error = "Choose a valid time in UTC."; return; }
+            due = parsed;
+        }
+        if (await Desk.SubmitAsync(Current, Prompt.Brief, Prompt.Guidance ?? "", due)) Nav.NavigateTo(Url);
+        else error = "Check your brief, future run time and Hermes configuration.";
+    }
+
+    private async Task Decide()
+    {
+        var action = (await Http.Request.ReadFormAsync())["action"].ToString();
+        try
+        {
+            if (selected != null && action is "dismiss" or "publish" &&
+                await Desk.DecideAsync(selected.Id, action == "dismiss", Decision.Board, Decision.Title, Decision.Text))
+            { Nav.NavigateTo(selected.PlanId == null ? Url : "/agents?view=review"); return; }
+        }
+        catch (DbUpdateConcurrencyException) { error = "Draft changed. Refresh and try again."; return; }
+        error = "Check the title and text, then choose a board with a group and no guest grants.";
+    }
+
+    public sealed class Request
+    {
+        public string Brief { get; set; } = "";
+        public string Guidance { get; set; } = "";
+        public string? When { get; set; }
+    }
+    public sealed class Review
+    {
+        public string Title { get; set; } = "";
+        public string Text { get; set; } = "";
+        public Guid Board { get; set; }
+    }
+}

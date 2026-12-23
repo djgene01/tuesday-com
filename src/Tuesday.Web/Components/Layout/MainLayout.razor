@@ -28,9 +28,9 @@
                 </a>
 
                 <ul class="m-0 flex w-full list-none justify-around p-0 md:flex-col md:items-center md:justify-start md:gap-1 lg:items-stretch">
-                    @foreach (var link in Links)
+                    @foreach (var link in Links.Where(x => x.Href == "/executive" ? Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin : x.Href is "/marketing" or "/partners" ? Tenant.Role != Tuesday.Domain.Tenancy.TenantRole.Viewer : x.Href is not ("/sales" or "/crm" or "/agents" or "/integrations") || Tenant.Role is Tuesday.Domain.Tenancy.TenantRole.Member or Tuesday.Domain.Tenancy.TenantRole.Admin))
                     {
-                        <li class="flex-1 md:flex-none">
+                        <li class="flex-1 md:flex-none @(link.Href is "/account/tokens" or "/account/security" ? "account-nav" : "")">
                             @{ var badge = link.Href == "/notifications" && _unread > 0; }
                             <NavLink class="@RailLink" ActiveClass="is-active" href="@link.Href" Match="NavLinkMatch.Prefix"
                                      aria-label="@(badge ? $"{link.Label}, {_unread} unread" : link.Label)" data-tip="@link.Label">
@@ -73,6 +73,7 @@
                                class="ui-input ui-input-sm bg-surface-2 pl-9" autocomplete="off" />
                     </form>
 
+                    <a class="academy-mobile" href="/academy"><Icon Name="IconName.Academy" /> Academy</a>
                     <details class="user-menu relative ml-auto">
                         <summary class="flex cursor-pointer items-center gap-2 rounded-control px-1.5 py-1 hover:bg-surface-2"
                                  aria-label="Account menu">
@@ -88,6 +89,16 @@
                                     <span class="ui-pill ui-pill-neutral mt-1">@role</span>
                                 }
                             </p>
+                            @if (Tenant.Role is Tuesday.Domain.Tenancy.TenantRole.Member or Tuesday.Domain.Tenancy.TenantRole.Admin)
+                            {
+                                <a class="@MenuItem md:hidden" href="/integrations"><Icon Name="IconName.Inbox" Class="h-4 w-4" />Integrations</a>
+                            }
+                            @if (Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin)
+                            {
+                                <a class="@MenuItem md:hidden" href="/executive"><Icon Name="IconName.Board" Class="h-4 w-4" />Command centre</a>
+                            }
+                            <a class="@MenuItem md:hidden" href="/search"><Icon Name="IconName.Search" Class="h-4 w-4" />Search</a>
+                            <a class="@MenuItem md:hidden" href="/notifications"><Icon Name="IconName.Bell" Class="h-4 w-4" />Notifications</a>
                             <a class="@MenuItem" href="/account/security"><Icon Name="IconName.Shield" Class="h-4 w-4 text-ink-soft" />Security</a>
                             <a class="@MenuItem" href="/account/tokens"><Icon Name="IconName.Key" Class="h-4 w-4 text-ink-soft" />API tokens</a>
                             <form method="post" action="/logout" class="m-0 border-t border-line pt-1">
@@ -151,7 +162,15 @@
 
     private static readonly RailItem[] Links =
     [
-        new("/workspace", "Boards", IconName.Workspace),
+        new("/executive", "Command centre", IconName.Board),
+        new("/workspace", "Workspace", IconName.Workspace),
+        new("/partners", "Partners", IconName.Users),
+        new("/marketing", "Marketing", IconName.Calendar),
+        new("/sales", "Sales", IconName.Chart),
+        new("/crm", "CRM", IconName.Users),
+        new("/agents", "Experts", IconName.Sparkle),
+        new("/integrations", "Integrations", IconName.Inbox),
+        new("/academy", "Academy", IconName.Academy),
         new("/search", "Search", IconName.Search),
         new("/notifications", "Notifications", IconName.Bell),
         new("/account/tokens", "API tokens", IconName.Key),

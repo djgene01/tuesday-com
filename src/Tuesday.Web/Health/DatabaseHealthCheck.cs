@@ -25,12 +25,12 @@ public sealed class DatabaseHealthCheck(IDbConnectionFactory connectionFactory) 
             var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 
             return result is not null && Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture) == 1
-                ? HealthCheckResult.Healthy("PostgreSQL answered SELECT 1.")
-                : HealthCheckResult.Degraded("PostgreSQL returned an unexpected result.");
+                ? HealthCheckResult.Healthy("Database answered SELECT 1.")
+                : HealthCheckResult.Degraded("Database returned an unexpected result.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return HealthCheckResult.Unhealthy("PostgreSQL is unreachable.", ex);
+            return HealthCheckResult.Unhealthy("Database is unreachable.", ex);
         }
     }
 }

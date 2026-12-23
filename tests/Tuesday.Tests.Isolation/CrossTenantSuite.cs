@@ -85,6 +85,35 @@ public sealed class CrossTenantSuite
     }
 
     [Fact]
+    public async Task PartnerAccessOnlyExposesGrantedStagesUntilRevoked()
+    {
+        var db = Guid.NewGuid().ToString("n");
+        var ids = await SeedAsync(db);
+        var admin = Resolved(ids.AlphaTenant, ids.AlphaAdmin, TenantRole.Admin);
+        await using var context = NewContext(db, admin);
+        var workspace = await context.Workspaces.FirstAsync();
+        var shared = Board.Create(ids.AlphaTenant, workspace.Id, "Shared", BoardType.Shareable, ids.AlphaAdmin);
+        context.Boards.Add(shared);
+        context.ItemGroups.AddRange(
+            Tuesday.Domain.Boards.ItemGroup.Create(ids.AlphaTenant, shared.Id, "Review", "amber", 0),
+            Tuesday.Domain.Boards.ItemGroup.Create(ids.AlphaTenant, ids.PrivateBoard, "Secret", "amber", 0));
+        await context.SaveChangesAsync();
+
+        var manage = new GrowthPortal(context, admin);
+        var guest = Resolved(ids.AlphaTenant, ids.AlphaGuest, TenantRole.Guest);
+        await using var guestDb = NewContext(db, guest);
+        var portal = new GrowthPortal(guestDb, guest);
+        Assert.Empty(await portal.StagesAsync());
+        Assert.False(await portal.SetAccessAsync(ids.AlphaGuest, shared.Id, true));
+        Assert.False(await manage.SetAccessAsync(ids.AlphaGuest, ids.PrivateBoard, true));
+        Assert.False(await manage.SetAccessAsync(ids.AlphaMember, shared.Id, true));
+        Assert.True(await manage.SetAccessAsync(ids.AlphaGuest, shared.Id, true));
+        Assert.Equal("Review", Assert.Single(await portal.StagesAsync()).Title);
+        Assert.True(await manage.SetAccessAsync(ids.AlphaGuest, shared.Id, false));
+        Assert.Empty(await portal.StagesAsync());
+    }
+
+    [Fact]
     public async Task Boards_AreInvisible_AcrossTenants()
     {
         var database = Guid.NewGuid().ToString("n");

@@ -1,0 +1,372 @@
+﻿@page "/executive"
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Application.Tenancy
+@using Tuesday.Infrastructure.Collaboration
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ExecutiveDesk Desk
+@inject HermesExperts Hermes
+@inject ITenantContext Tenant
+@inject NotificationService Inbox
+@inject NavigationManager Nav
+
+<PageTitle>Executive command centre · Tuesday</PageTitle>
+<div class="command">
+@if (report is { } r)
+{
+    <header>
+        <div>
+            <div class="eyeline">EXECUTIVE <span>/</span> @r.Today.ToString("ddd, dd MMM yyyy") · SAST</div>
+            <h1>Command centre</h1>
+        </div>
+        <div class="tools">
+            <nav aria-label="Reporting window">
+                @foreach (int length in new[] { 30, 90, 365 })
+                {
+                    <a class="@(r.Days == length ? "chosen" : "")" href="/executive?days=@length">@length days</a>
+                }
+            </nav>
+            <a class="button" href="@Url&view=settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h9m4 0h3"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg> Customise</a>
+        </div>
+    </header>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (Saved) { <p class="notice">Your dashboard settings have been saved.</p> }
+    @if (View == "settings")
+    {
+        <EditForm Model="model" method="post" FormName="settings" OnSubmit="Save">
+            <input type="hidden" name="revision" value="@prefs.Revision" />
+            <div class="layout">
+                <section>
+                    <div class="head"><h2>Dashboard widgets</h2><a href="@Url">Back</a></div>
+                    <p>Choose which widgets to show. Move a row up or down to change the order.</p>
+                    <div class="widgets">
+                        @foreach (var key in enabled.Concat(ExecutiveDesk.Widgets.Keys.Except(enabled)))
+                        {
+                            <div class="widget">
+                                <label><input type="checkbox" name="widgets" value="@key" checked="@enabled.Contains(key)" /> @ExecutiveDesk.Widgets[key]</label>
+                                <button type="button" data-move="up" aria-label="Move @ExecutiveDesk.Widgets[key] up">↑</button>
+                                <button type="button" data-move="down" aria-label="Move @ExecutiveDesk.Widgets[key] down">↓</button>
+                            </div>
+                        }
+                    </div>
+                </section>
+                <section class="prefs">
+                    <h2>My reporting preferences</h2>
+                    <label>Default reporting window<select name="length">
+                        @foreach (int d in new[] { 30, 90, 365 }) { <option value="@d" selected="@(d == prefs.Days)">@d days</option> }
+                    </select></label>
+                    <label>Won revenue target for this window (ZAR)
+                        <input type="number" min="0.01" max="999999999999" step="0.01" name="target" value="@prefs.Target?.ToString(CultureInfo.InvariantCulture)" placeholder="Optional" />
+                    </label>
+                    <label>Daily Hermes briefing · SAST
+                        <input type="time" name="time" value="@prefs.DailyTime?.ToString("HH:mm")" /></label>
+                    @if (prefs.NextDue is DateTimeOffset due) { <p>Next briefing · @Stamp(due) SAST</p> }
+                    <p>Leave blank to turn off scheduled briefs. Your company’s Hermes server receives business status flags, including those from hidden widgets. The result is private to you.</p>
+                    @if (!Hermes.Ready) { <p>Configure Hermes for this company before enabling a schedule.</p> }
+                    <div class="tools"><button type="submit" name="action" value="reset">Reset layout &amp; schedule</button><button type="submit" class="solid" name="action" value="save">Save layout</button></div>
+                </section>
+            </div>
+        </EditForm>
+    }
+    else if (View == "campaigns")
+    {
+        <section>
+            <div class="head"><h2>Campaign performance · @Percent(r.Roi) ROI</h2><a href="@Url">Back to dashboard</a></div>
+            <p>Lifetime figures for campaigns overlapping this reporting window. Return uses won revenue less direct costs and campaign spend, divided by spend.</p>
+            @CampaignTable(r)
+        </section>
+    }
+    else if (View == "approvals")
+    {
+        <section>
+            <div class="head"><h2>Approval inbox · @r.Pending</h2><a href="@Url">Back to dashboard</a></div>
+            <p>Open each request to review it in its original workspace. Up to 20 requests per category are shown on each page.</p>
+            @foreach (var link in r.Decisions)
+            {
+                <a class="line" href="@link.Url"><span class="tag">@link.Kind</span><b>@link.Label</b><span>Review →</span></a>
+            }
+            <div class="tools">
+                @if (page > 1) { <a href="@Url&view=approvals&page=@(page-1)">← Previous</a> }
+                @if (Math.Max(Math.Max(r.PendingPosts, r.PendingCreative), r.PendingDrafts) > 20 * page)
+                { <a href="@Url&view=approvals&page=@(page+1)">Next →</a> }
+            </div>
+            @if (r.Pending == 0) { <p>All caught up.</p> }
+        </section>
+    }
+    else if (View == "briefs" || Brief != null)
+    {
+        <div class="layout">
+            <section>
+                <div class="head"><h2>Management briefing</h2><a href="@Url">Back to dashboard</a></div>
+                @if (chosen != null)
+                {
+                    <p>@Stamp(chosen.Created) SAST · @(chosen.Scheduled ? "Daily" : "On demand") · @chosen.Days days</p>
+                    <div class="prose">@chosen.Body</div>
+                    <details><summary>Source figures at generation</summary><pre>@Pretty(chosen.Figures)</pre></details>
+                }
+                else { <p>No briefing available for this selection.</p> }
+                @Generate()
+            </section>
+            <section>
+                <h2>Recent briefs · @r.Days days</h2>
+                @foreach (var b in briefs)
+                { <a class="line" href="@Url&brief=@b.Id"><b>@Stamp(b.Created)</b><span>@(b.Scheduled ? "Daily" : "On demand") →</span></a> }
+                @if (briefs.Count == 0) { <p>Generate a briefing to start your private history.</p> }
+            </section>
+        </div>
+    }
+    else
+    {
+        <div class="layout">
+        @foreach (var key in enabled)
+        {
+            var width = Standalone(key) ? "full" : "";
+            @switch (key)
+            {
+                case "performance":
+                    <div class="metrics full">
+                        <a href="/sales?view=closed" title="@Money(r.Won)">
+                            <span><i class="mint"><Icon Name="IconName.Chart" /></i> Won revenue</span>
+                            <strong>@Short(r.Won)</strong>
+                            <small>@if (r.Delta is decimal delta) { <em class="@(delta < 0 ? "bad" : "good")">@Signed(delta)</em> <span>vs prior @r.Days days</span> }
+                            else { <span>@r.Wins won · last @r.Days days</span> }</small>
+                            @if (r.Target != null) { <small>@Percent(100 * r.Won / r.Target) of @Short(r.Target.Value) target</small> }
+                        </a>
+                        <a href="/sales?view=forecast" title="@Money(r.Forecast)">
+                            <span><i class="lilac"><Icon Name="IconName.Calendar" /></i> Weighted forecast</span>
+                            <strong>@Short(r.Forecast)</strong>
+                            <small>@Short(r.Open) open · next @r.Days days</small>
+                        </a>
+                        <a href="/sales?view=closed">
+                            <span><i class="peach"><Icon Name="IconName.Check" /></i> Win rate</span>
+                            <strong>@Percent(r.WinRate)</strong>
+                            <small>@r.Wins won · @r.Losses lost</small>
+                        </a>
+                        <a href="@Url&view=campaigns">
+                            <span><i class="sky"><Icon Name="IconName.Status" /></i> Marketing ROI</span>
+                            <strong>@Percent(r.Roi)</strong>
+                            <small>@Short(r.Spend) spent · lifetime</small>
+                        </a>
+                    </div>
+                    break;
+                case "forecast":
+                    <section class="outlook @width">
+                        <div class="head"><h2>Revenue outlook</h2><a href="/sales?view=forecast">Forecast ↗</a></div>
+                        <div class="legend"><span>Won</span><span>Weighted pipeline</span><small>ZAR · @r.Days days each</small></div>
+                        @{ var max = Math.Max(1, r.Buckets.Max(x => x.Amount)); }
+                        <div class="chart" aria-label="Revenue by date range">
+                            @foreach (var bucket in r.Buckets)
+                            {
+                                var height = (int)Math.Round(bucket.Amount / max * 132);
+                                <div class="bar @(bucket.Forecast ? "future" : "")" title="@($"{bucket.Start:dd MMM} – {bucket.End:dd MMM} · {Money(bucket.Amount)}")">
+                                    <b class="amount" style="bottom:@(height + 23)px">@Short(bucket.Amount)</b>
+                                    <svg viewBox="0 0 40 144" preserveAspectRatio="none" aria-hidden="true">
+                                        <rect x="3" width="34" rx="5" y="@(144 - height)" height="@height" />
+                                    </svg>
+                                    <small>@bucket.Start.ToString("dd") <span>@bucket.Start.ToString("MMM")</span></small>
+                                </div>
+                            }
+                        </div>
+                        <details><summary>View values by period</summary>
+                            @foreach (var b in r.Buckets)
+                            { <div class="line"><b>@b.Start.ToString("dd MMM yy") – @b.End.ToString("dd MMM yy")</b><small>@(b.Forecast ? "Forecast" : "Won")</small><span>@Money(b.Amount)</span></div> }
+                        </details>
+                    </section>
+                    break;
+                case "actions":
+                    <section class="@width">
+                        <div class="head"><h2>Approvals <sup>@r.Pending</sup></h2><a href="@Url&view=approvals">Review all →</a></div>
+                        <a class="line task" href="/integrations?view=outbox&waiting=true"><i class="sky"><Icon Name="IconName.Inbox" /></i><b>Outbound messages</b><span>@r.PendingPosts ›</span></a>
+                        <a class="line task" href="/marketing?view=reviews"><i class="peach"><Icon Name="IconName.Calendar" /></i><b>Internal creative reviews</b><span>@r.PendingCreative ›</span></a>
+                        <a class="line task" href="@Url&view=approvals"><i class="lilac"><Icon Name="IconName.Sparkle" /></i><b>My expert drafts</b><span>@r.PendingDrafts ›</span></a>
+                    </section>
+                    break;
+                case "brief":
+                    <section class="ai @width">
+                        <div class="head"><h2><Icon Name="IconName.Sparkle" /> Management briefing</h2><a href="@Url&view=briefs">History →</a></div>
+                        @if (latest != null)
+                        {
+                            <p class="copy">@latest.Body</p>
+                            <a href="@Url&brief=@latest.Id">Read brief · @Stamp(latest.Created) SAST →</a>
+                        }
+                        else { <p>Ask the Executive Assistant to summarise performance, identify risks and recommend your next two actions.</p> }
+                        @Generate()
+                    </section>
+                    break;
+                case "health":
+                    <section class="@width">
+                        <div class="head"><h2>Business health</h2><span class="tag">@(r.Warnings == 0 ? "No flags" : $"{r.Warnings} flagged")</span></div>
+                        @foreach (var check in r.Checks)
+                        {
+                            <a class="line" href="@check.Url"><span class="dot @(check.Warning ? "warn" : "")"></span><b>@check.Label</b><span>@check.Detail</span></a>
+                        }
+                    </section>
+                    break;
+                case "campaigns":
+                    <section class="full">
+                        <div class="head"><h2>Campaign performance</h2><a href="/marketing?view=campaigns">Marketing ↗</a></div>
+                        <p>Lifetime results for campaigns overlapping @r.Start.ToString("dd MMM yyyy") – @r.Today.ToString("dd MMM yyyy").</p>
+                        @CampaignTable(r)
+                    </section>
+                    break;
+                case "partners":
+                    <section class="@width">
+                        <div class="head"><h2>Partner performance</h2><a href="/partners">Partners ↗</a></div>
+                        <p>Referrals closed over @r.Days days · all open referrals</p>
+                        <div class="scroll partner-table"><table>
+                            <thead><tr><th>Partner</th><th>Shared plans</th><th>Won / lost</th><th>Won</th><th>Open</th></tr></thead>
+                            <tbody>@foreach (var partner in r.Partners.OrderByDescending(p => p.Revenue))
+                            {
+                                <tr><td><a href="/partners?partner=@partner.Id">@partner.Name</a></td><td>@partner.Shared</td><td>@partner.Wins / @partner.Losses</td><td>@Money(partner.Revenue)</td><td>@Money(partner.Open)</td></tr>
+                            }</tbody>
+                        </table></div>
+                        @if (r.Partners.Count == 0) { <p>Add a partner and record referrals on deals.</p> }
+                    </section>
+                    break;
+                case "alerts":
+                    <section class="@width">
+                        <div class="head"><h2>Notifications <sup>@r.Unread</sup></h2><a href="/notifications">All →</a></div>
+                        @if (r.Unread == 0) { <p>No unread notifications.</p> }
+                        @foreach (var alert in r.Alerts)
+                        { <a class="line" href="@alert.LinkUrl"><b>@alert.Title</b><small>@Stamp(alert.CreatedAt)</small></a> }
+                        @if (r.Unread > 0)
+                        { <EditForm Model="model" method="post" FormName="read" OnSubmit="Read"><button>Mark all read</button></EditForm> }
+                    </section>
+                    break;
+            }
+        }
+        </div>
+        <details class="method"><summary>How the numbers work</summary>
+            <p>Won revenue uses deals closed in the last @r.Days days, including today in South Africa. The comparison uses the previous @r.Days days. Win rate excludes open deals.</p>
+            <p>Forecast includes open deals due today through @r.Horizon.ToString("dd MMM yyyy"). Stage weights are 10% discovery, 30% qualified, 60% proposal and 80% negotiation. Past-due closes appear under business health.</p>
+            <p>Marketing ROI uses attributed wins less direct costs and campaign spend, divided by campaign spend. A dash means no spend, no linked wins or missing costs. Referral and campaign amounts are already part of sales. Shared plans alone earn no sales credit.</p>
+        </details>
+    }
+}
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public int? Days { get; set; }
+    [SupplyParameterFromQuery] public Guid? Brief { get; set; }
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    private int page => Math.Clamp(Page ?? 1, 1, 1000000);
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private string? error;
+    private ExecutiveReport? report;
+    private ExecutiveLayout prefs = default!;
+    private List<ExecutiveBrief> briefs = [];
+    private ExecutiveBrief? chosen;
+    private ExecutiveBrief? latest => briefs.FirstOrDefault();
+    private string[] enabled = [];
+    private string Url => $"/executive?days={report?.Days}";
+    private static string Money(decimal n) => "R" + n.ToString(n == decimal.Truncate(n) ? "N0" : "N2", CultureInfo.InvariantCulture);
+    private static string Short(decimal n) => n >= 1000000 ? FormattableString.Invariant($"R{n/1000000:0.##}m")
+        : n >= 10000 ? FormattableString.Invariant($"R{n/1000:0.#}k") : Money(n);
+    private static string Percent(decimal? value) => value.HasValue ? value.Value.ToString("0.#", CultureInfo.InvariantCulture) + "%" : "—";
+    private static string Signed(decimal n) => (n > 0 ? "+" : "") + Percent(n);
+    private static string Stamp(DateTimeOffset when) => when.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM · HH:mm");
+    private static string Pretty(string json) => System.Text.Json.JsonSerializer.Serialize(
+        System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json), new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+
+    private RenderFragment CampaignTable(ExecutiveReport r) => @<div>
+        @if (r.Campaigns.Count == 0)
+        { <p>No campaigns in this window. <a href="/marketing?view=campaign">Create a campaign →</a></p> }
+        else
+        {
+            <div class="scroll campaign-table"><table>
+                <thead><tr><th>Campaign</th><th>Spend / budget</th><th>CTR</th><th>Leads</th><th>Cost per lead</th><th>Won revenue</th><th>ROI</th></tr></thead>
+                <tbody>@foreach (var c in r.Campaigns)
+                {
+                    <tr><td><a href="/marketing?view=campaign&id=@c.Id">@c.Name</a></td>
+                        <td class="@(c.Spend > c.Budget ? "bad" : "")">@Money(c.Spend) / @Money(c.Budget)</td>
+                        <td>@Percent(c.Impressions == 0 ? null : 100m*c.Clicks/c.Impressions)</td>
+                        <td>@c.Leads</td><td>@(c.Leads > 0 ? Money(c.Spend/c.Leads) : "—")</td>
+                        <td>@Money(c.Revenue)</td>
+                        <td><em class="@(c.Roi == null ? "" : c.Roi < 0 ? "bad" : "good")">@Percent(c.Roi)</em></td>
+                    </tr>
+                }</tbody>
+            </table></div>
+            @if (r.Campaigns.Any(c => c.Roi == null))
+            { <p>ROI requires positive spend, at least one linked win and known direct costs for every linked win. <a href="/sales?view=closed">Check closed deals →</a></p> }
+        }
+    </div>;
+
+    private RenderFragment Generate() => @<div class="generate">
+        <EditForm Model="model" FormName="brief" method="post" OnSubmit="WriteBrief">
+            <button disabled="@(!Hermes.Ready)" type="submit">✦ Generate briefing</button>
+        </EditForm>
+        @if (!Hermes.Ready) { <small>Configure Hermes for this company.</small> }
+        else { <small>Shares status flags with Hermes. Verify its advice.</small> }
+    </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        prefs = await Desk.LayoutAsync();
+        enabled = prefs.Widgets.Split(',');
+        int days = Days.HasValue && ExecutiveDesk.Window(Days.Value) ? Days.Value : prefs.Days;
+        briefs = await Desk.Briefs.AsNoTracking().Where(x => x.Days == days).OrderByDescending(x => x.Created).Take(15).ToListAsync();
+        chosen = Brief == null ? latest : await Desk.Briefs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Brief && x.Days == days);
+        report = await Desk.ReportAsync(days, View == "approvals" ? page : null);
+    }
+
+    private bool Standalone(string key)
+    {
+        // A full-width widget starts a new row. Expand any unpaired neighbour.
+        static bool Wide(string name) => name is "performance" or "campaigns";
+        var index = Array.IndexOf(enabled, key);
+        if (index + 1 < enabled.Length && !Wide(enabled[index + 1])) return false;
+        var count = 0;
+        for (var i = index; i >= 0 && !Wide(enabled[i]); i--) count++;
+        return count % 2 == 1;
+    }
+
+    private async Task Save()
+    {
+        var data = await Http.Request.ReadFormAsync();
+        bool reset = data["action"] == "reset";
+        decimal? target = null;
+        TimeOnly? time = null;
+        int days = 30;
+        var keys = ExecutiveDesk.Widgets.Keys.ToArray();
+        if (!reset)
+        {
+            keys = data["widgets"].Select(x => x ?? "").ToArray();
+            if (!int.TryParse(data["length"], out days)) { error = "Choose a reporting window."; return; }
+            if (!string.IsNullOrWhiteSpace(data["target"]))
+            {
+                if (!decimal.TryParse(data["target"], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
+                { error = "Enter a valid target."; return; }
+                target = value;
+            }
+            if (!string.IsNullOrWhiteSpace(data["time"]))
+            {
+                if (!TimeOnly.TryParseExact(data["time"], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                { error = "Check the daily time."; return; }
+                time = parsed;
+            }
+        }
+        try
+        {
+            if (int.TryParse(data["revision"], out int revision) && await Desk.SaveAsync(revision, keys, days, target, time))
+            { Nav.NavigateTo("/executive?saved=true"); return; }
+        }
+        catch (DbUpdateException) { error = "The layout changed. Reload and try again."; return; }
+        error = "Choose at least one widget, check the target and Hermes settings, or refresh if the layout changed.";
+    }
+
+    private async Task WriteBrief()
+    {
+        if (await Desk.GenerateAsync(report!.Days, false, Http.RequestAborted)) Nav.NavigateTo(Url + "&view=briefs");
+        else error = "No briefing saved. Check the Hermes connection, tool policy and currency, then retry.";
+    }
+
+    private async Task Read()
+    {
+        await Inbox.MarkAllReadAsync(Tenant.UserId!.Value);
+        Nav.NavigateTo(Url);
+    }
+}

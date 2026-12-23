@@ -1,0 +1,402 @@
+﻿@page "/marketing"
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject MarketingDesk Desk
+@inject ExpertDesk ExpertsDesk
+@inject TuesdayDbContext Db
+@inject NavigationManager Nav
+
+<PageTitle>Marketing · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>@(Desk.Guest ? "PARTNER WORKSPACE" : "MARKETING HUB")</small><h1>@Heading</h1></div>
+        @if (Desk.Team)
+        {
+            <div class="actions">
+                <a class="outline" href="/marketing?view=campaign">＋ Campaign</a>
+                <a class="primary" href="/marketing?view=edit">＋ Create content</a>
+            </div>
+        }
+    </header>
+    @if (Desk.Team)
+    {
+        <nav>
+            @foreach (var pair in tabs)
+            {
+                <a href="/marketing?view=@pair.Key" class="@(Active == pair.Key ? "selected" : "")">@pair.Value
+                    @if (pair.Key == "reviews") { <b>@items.Count(x => x.State == CreativeState.Review)</b> }
+                </a>
+            }
+        </nav>
+    }
+    else if (Desk.Guest && Id != null) { <a href="/marketing">← My reviews</a> }
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (!Desk.Team && !Desk.Guest) { <p>This area is available to the marketing team and assigned reviewers.</p> }
+    else if (Desk.Team && View == "campaign")
+    {
+        @if (Id == null || campaigns.ContainsKey(Id.Value))
+        {
+            <div class="split">
+                <article>
+                    <h2>Campaign details</h2>
+                    <EditForm Model="Plan" FormName="plan" method="post" OnValidSubmit="SavePlan">
+                        <input type="hidden" name="Plan.Revision" value="@Plan.Revision"/>
+                        <label>Name<InputText required maxlength="140" @bind-Value="Plan.Name" /></label>
+                        <label>Audience, offer and objectives<InputTextArea rows="4" maxlength="3000" @bind-Value="Plan.Brief" /></label>
+                        <div class="pair">
+                            <label>Start<InputDate required @bind-Value="Plan.Start" /></label>
+                            <label>End<InputDate required @bind-Value="Plan.End" /></label>
+                            <label>Budget (R)<InputNumber min="0" step="0.01" @bind-Value="Plan.Budget" /></label>
+                            <label>Spend (R)<InputNumber min="0" step="0.01" @bind-Value="Plan.Spend" /></label>
+                            <label>Impressions<InputNumber min="0" @bind-Value="Plan.Impressions" /></label>
+                            <label>Clicks<InputNumber min="0" @bind-Value="Plan.Clicks" /></label>
+                            <label>Leads<InputNumber min="0" @bind-Value="Plan.Leads" /></label>
+                        </div>
+                        <p>Enter cumulative campaign totals. Saving replaces the previous numbers.</p>
+                        <button class="primary">Save campaign</button>
+                    </EditForm>
+                </article>
+                <article><h2>Campaign content</h2>
+                    @if (Id == null) { <p>Save this campaign to add content and brief your experts.</p> }
+                    else
+                    {
+                        <a href="/marketing?view=edit&campaign=@Id">＋ Add content</a>
+                        @foreach (var x in items.Where(x => x.CampaignId == Id)) { <a class="line" href="@Link(x)">@x.Title · @x.State</a> }
+                        @Experts(Id.Value)
+                    }
+                </article>
+            </div>
+        }
+    }
+    else if ((Desk.Team && View == "edit") || (Desk.Guest && Id != null))
+    {
+        @if (Id != null && current == null) { <p>This review is no longer available.</p> }
+        else if (Desk.Team && campaigns.Count == 0) { <article><a href="/marketing?view=campaign">Create your first campaign →</a></article> }
+        else
+        {
+            <div class="split">
+                <article>
+                    @if (Desk.Team && (current == null || current.State is not (CreativeState.Review or CreativeState.Published)))
+                    {
+                        <h2>Content details</h2>
+                        <EditForm Model="Post" FormName="post" method="post" enctype="multipart/form-data" OnValidSubmit="SavePost">
+                            <input type="hidden" name="Post.Revision" value="@Post.Revision"/>
+                            @if (current == null)
+                            {
+                                <label>Campaign<InputSelect @bind-Value="Post.CampaignId">
+                                    @foreach (var c in campaigns.Values) { <option value="@c.Id">@c.Name · @c.Start.ToString("dd MMM") – @c.End.ToString("dd MMM yyyy")</option> }
+                                </InputSelect></label>
+                            }
+                            else { <p>@campaigns[current.CampaignId].Name</p> }
+                            <label>Title<InputText required maxlength="140" @bind-Value="Post.Title" /></label>
+                            <label>Channel<InputSelect @bind-Value="Post.Channel">
+                                @foreach (var channel in MarketingDesk.Channels) { <option value="@channel">@channel</option> }
+                            </InputSelect></label>
+                            <label>Copy<InputTextArea rows="6" maxlength="6000" required @bind-Value="Post.Copy" /></label>
+                            <div class="pair">
+                                <label>Planned date<InputDate required @bind-Value="Post.Day" /></label>
+                                <label>Time (SAST)<InputDate Type="InputDateType.Time" required @bind-Value="Post.Time" /></label>
+                            </div>
+                            <label>Image · PNG or JPEG up to 3 MB<input type="file" name="image" accept="image/png,image/jpeg" /></label>
+                            @if (current?.AssetId != null) { <label><input type="checkbox" name="remove" /> Remove current image</label> }
+                            @if (current?.State == CreativeState.Approved) { <p>Saving changes returns this item to draft for a fresh review.</p> }
+                            <button class="primary">Save draft</button>
+                        </EditForm>
+                    }
+                    else if (current != null)
+                    {
+                        <div class="preview">@Art(current)</div>
+                        <p>@current.Channel · @Schedule(current) SAST</p>
+                        <h2>@current.Title</h2><div class="copy">@current.Copy</div>
+                    }
+                </article>
+                <div>
+                    @if (current != null)
+                    {
+                        <article>
+                            @if (Desk.Team && current.State is not (CreativeState.Review or CreativeState.Published))
+                            {
+                                <div class="preview">@Art(current)</div>
+                                <p>Saved preview · @Schedule(current) SAST</p>
+                                <div class="copy">@current.Copy</div>
+                            }
+                            <h2>@Label(current.State)</h2>
+                            @if (current.Feedback.Length > 0) { <p>@current.Feedback</p> }
+                            <EditForm Model="Decision" FormName="decision" method="post" OnValidSubmit="Act">
+                                <input type="hidden" name="Decision.Revision" value="@Decision.Revision" />
+                                @if (current.State == CreativeState.Draft && Desk.Team)
+                                {
+                                    <label>Reviewer<InputSelect @bind-Value="Decision.Reviewer">
+                                        <option value="">Internal team</option>
+                                        @foreach (var guest in guests) { <option value="@guest.Key">@guest.Value</option> }
+                                    </InputSelect></label>
+                                    <p>The selected reviewer will see the saved title, copy, image, channel and schedule immediately.</p>
+                                    <button class="primary" name="action" value="submit">Request review</button>
+                                }
+                                @if (current.State == CreativeState.Review)
+                                {
+                                    @if (Desk.Guest || current.ReviewerId == null)
+                                    {
+                                        <label>Feedback<InputTextArea rows="4" maxlength="1500" @bind-Value="Decision.Note" /></label>
+                                        <div class="actions"><button class="primary" name="action" value="approve">Approve</button>
+                                            <button class="outline" name="action" value="changes">Request changes</button></div>
+                                    }
+                                    @if (Desk.Team)
+                                    {
+                                        @if (current.ReviewerId is Guid reviewer) { <p>Awaiting @guests.GetValueOrDefault(reviewer, "partner review")</p> }
+                                        <button class="outline" name="action" value="withdraw">Withdraw review</button>
+                                    }
+                                }
+                                @if (Desk.Team && current.State == CreativeState.Approved)
+                                {
+                                    @if (current.Channel is "LinkedIn" or "Instagram" or "Facebook")
+                                    {
+                                        <p><a href="@($"/integrations?view=compose&via={current.Channel}&creative={current.Id}")">Prepare external post →</a></p>
+                                    }
+                                    <p>Confirm only after verifying the post on the channel.</p>
+                                    <button class="primary" name="action" value="published">Mark published</button>
+                                }
+                            </EditForm>
+                        </article>
+                        @if (Desk.Team)
+                        {
+                            <article><h2>Review history</h2>
+                                @foreach (var e in history)
+                                {
+                                    <div class="line">
+                                        <b>@Label(e.State)</b> · @people.GetValueOrDefault(e.ActorId, "Former member")
+                                        <p>Revision @e.Revision · @e.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST</p>
+                                        @if (e.State == CreativeState.Review && e.ReviewerId is Guid assigned)
+                                        {
+                                            <p>Assigned to @people.GetValueOrDefault(assigned, "Former reviewer")</p>
+                                        }
+                                        @if (!string.IsNullOrEmpty(e.Note)) { <div class="copy">@e.Note</div> }
+                                        @if (!string.IsNullOrEmpty(e.Title))
+                                        {
+                                            <details>
+                                                <summary>View saved version</summary>
+                                                <h3>@e.Title</h3>
+                                                <p>@e.Channel · @e.Day.ToString("dd MMM yyyy") · @e.Time.ToString("HH:mm") SAST</p>
+                                                @if (e.AssetId is Guid imageId)
+                                                {
+                                                    <div class="preview"><div class="art">
+                                                        <img loading="lazy" src="/marketing/assets/@imageId" alt="@e.Title" />
+                                                    </div></div>
+                                                }
+                                                <div class="copy">@e.Copy</div>
+                                            </details>
+                                        }
+                                    </div>
+                                }
+                            </article>
+                        }
+                    }
+                    else { <article><h2>Creative studio</h2><p>Save your draft to preview the image and copy, then choose a reviewer. Dates are for planning only.</p></article> }
+                    @if (Desk.Team && campaigns.ContainsKey(Post.CampaignId)) { <article>@Experts(Post.CampaignId)</article> }
+                </div>
+            </div>
+        }
+    }
+    else if (Active == "calendar")
+    {
+        <div class="month"><h2>@month.ToString("MMMM yyyy")</h2><div class="actions">
+            <a class="outline" href="@MonthLink(-1)" aria-label="Previous month">‹</a><a href="/marketing">Today</a><a class="outline" href="@MonthLink(1)" aria-label="Next month">›</a>
+        </div></div>
+        <div class="calendar">
+            @foreach (var day in new[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}) { <strong>@day</strong> }
+            @for (var d = first; d < month.AddMonths(1) || d.DayOfWeek != DayOfWeek.Monday; d = d.AddDays(1))
+            {
+                var entries = items.Where(x => x.Day == d).ToList();
+                <div class="day @(d.Month != month.Month ? "muted" : "") @(d == today ? "now" : "") @(entries.Count == 0 ? "blank" : "")">
+                    <a class="num" href="/marketing?view=edit&day=@d.ToString("yyyy-MM-dd")"><span>@d.Day</span><em>@d.ToString("MMM · ddd")</em></a>
+                    @foreach (var x in entries)
+                    {
+                        <a class="slot @x.Channel" href="@Link(x)" title="@x.Channel · @Label(x.State)">
+                            <small>@x.Time.ToString("HH:mm") · @x.Channel</small>@x.Title
+                        </a>
+                    }
+                </div>
+            }
+        </div>
+        <p>Planned times in SAST · Open a date to add content. Publishing is manual.</p>
+    }
+    else if (Active is "studio" or "reviews")
+    {
+        var gallery = items.Where(x => Active == "studio" || x.State == CreativeState.Review).OrderBy(x => x.State == CreativeState.Published).ToList();
+        @if (gallery.Count == 0) { <article>@(Active == "studio" ? "Create content to start your library." : "No reviews waiting for you.")</article> }
+        <div class="gallery">
+            @foreach (var x in gallery)
+            {
+                <a href="@Link(x)">
+                    <div class="cover">@Art(x)<span class="badge @x.State">@Label(x.State)</span></div>
+                    <div class="caption">
+                        <small>@x.Channel · @Schedule(x)</small>
+                        <h2>@x.Title</h2>
+                        @if (Desk.Team) { <p>@campaigns[x.CampaignId].Name</p> }
+                    </div>
+                </a>
+            }
+        </div>
+    }
+    else
+    {
+        var all = campaigns.Values;
+        var spend = all.Sum(c => c.Spend);
+        var budget = all.Sum(c => c.Budget);
+        var leads = all.Sum(c => (long)c.Leads);
+        var views = all.Sum(c => (long)c.Impressions);
+        var clicks = all.Sum(c => (long)c.Clicks);
+        <div class="metrics">
+            <article><p>Campaign spend</p><strong>@Money(spend)</strong><p>of @Money(budget) planned</p></article>
+            <article><p>Leads generated</p><strong>@leads.ToString("N0",CultureInfo.InvariantCulture)</strong><p>@(leads == 0 ? "No leads recorded" : Money(spend/leads) + " per lead")</p></article>
+            <article><p>Click-through rate</p><strong>@Rate(clicks, views)</strong><p>@clicks.ToString("N0",CultureInfo.InvariantCulture) clicks</p></article>
+            <article><p>Published content</p><strong>@items.Count(x => x.State == CreativeState.Published)</strong><p>@items.Count total items</p></article>
+        </div>
+        @if (Active == "overview")
+        {
+            <div class="split">
+                <article><h2>Sales outlook</h2><p>All open deals · <a href="/sales?view=forecast">View forecast ↗</a></p>
+                    <div class="sum"><span>Open pipeline</span><b>@Money(deals.Where(d => d.Open).Sum(d => d.Value))</b></div>
+                    <div class="sum"><span>Weighted forecast</span><b>@Money(deals.Sum(d => d.Forecast))</b></div>
+                    <div class="sum"><span>Won in @today.ToString("MMMM")</span><b>@Money(deals.Where(d => d.Stage == SalesStage.Won && d.Closed >= today.AddDays(1-today.Day)).Sum(d => d.Value))</b></div>
+                </article>
+                <article><h2>Coming up</h2><p>Next scheduled items · SAST</p>
+                    @foreach (var x in items.Where(x => (x.Day > today || x.Day == today && x.Time >= TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(2))) && x.State != CreativeState.Published).Take(3))
+                    { <a class="sum" href="@Link(x)">@x.Title <span>@Schedule(x)</span></a> }
+                </article>
+            </div>
+        }
+        <h2>Campaign performance</h2>
+        <p>Lifetime totals entered by the team. Sales figures are company-wide and have no campaign attribution.</p>
+        <article class="results">
+            @if (all.Count == 0) { <a href="/marketing?view=campaign">Create a campaign →</a> }
+            @foreach (var c in all)
+            {
+                <a href="/marketing?view=campaign&id=@c.Id">
+                    <div><b>@c.Name</b><p>@c.Start.ToString("dd MMM") – @c.End.ToString("dd MMM yyyy")</p></div>
+                    <div>@Money(c.Spend) / @Money(c.Budget)
+                        <div class="track"><div class="@(c.Spend > c.Budget ? "over" : "")" style="width:@Rate(Math.Min(c.Spend,c.Budget),c.Budget,true)"></div></div>
+                    </div>
+                    <div><p>CTR</p>@Rate(c.Clicks,c.Impressions)</div>
+                    <div><p>Leads</p>@c.Leads</div>
+                    <div><p>Cost / lead</p>@(c.Leads == 0 ? "—" : Money(c.Spend/c.Leads))</div>
+                </a>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    private RenderFragment Art(Creative x) => @<div class="art @x.Channel">
+        @if (x.AssetId != null) { <img src="/marketing/assets/@x.AssetId" alt="@x.Title" /> }
+        else { <strong>@x.Title</strong> }
+    </div>;
+    private RenderFragment Experts(Guid id) => @<div class="specialists">
+        <h2>Ask an expert</h2>
+        <p>Review a prompt using the campaign name and brief before submitting it to Hermes.</p>
+        @foreach (var role in HermesExperts.ConversationRoles.Where(x => x != "Sales coach"))
+        { <a href="@($"/experts?campaign={id}&role={Uri.EscapeDataString(role)}")">✦ @role</a> }
+    </div>;
+    [SupplyParameterFromQuery] public Guid? Draft { get; set; }
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Campaign { get; set; }
+    [SupplyParameterFromQuery] public string? Day { get; set; }
+    [SupplyParameterFromQuery] public string? Month { get; set; }
+    [SupplyParameterFromForm(FormName="plan")] private Campaign Plan { get; set; } = new();
+    [SupplyParameterFromForm(FormName="post")] private Creative Post { get; set; } = new();
+    [SupplyParameterFromForm(FormName="decision")] private ReviewInput Decision { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly DateOnly today = SalesBook.Today;
+    private DateOnly month, first;
+    private string? error;
+    private Creative? current;
+    private List<Creative> items = [];
+    private List<Deal> deals = [];
+    private List<CreativeReview> history = [];
+    private Dictionary<Guid,string> people = [];
+    private Dictionary<Guid,Campaign> campaigns = [];
+    private Dictionary<Guid,string> guests = [];
+    private static readonly Dictionary<string,string> tabs = new() { ["calendar"]="Calendar", ["studio"]="Creative studio", ["reviews"]="Reviews", ["campaigns"]="Campaigns", ["overview"]="Executive overview" };
+    private string Active => Desk.Guest ? "reviews" : View switch { "edit"=>"studio", "campaign"=>"campaigns", _ => View != null && tabs.ContainsKey(View) ? View : "calendar" };
+    private string Heading => Desk.Guest ? "Partner reviews" : View switch
+        { "edit" => Id == null ? "Create content" : "Content details", "campaign" => Id == null ? "New campaign" : "Campaign details", _ => Active == "calendar" ? "Content calendar" : tabs[Active] };
+    private static string Link(Creative x) => $"/marketing?view=edit&id={x.Id}";
+    private static string Schedule(Creative x) => $"{x.Day:dd MMM} · {x.Time:HH:mm}";
+    private string MonthLink(int step) => $"/marketing?month={month.AddMonths(step):yyyy-MM}";
+    private static string Label(CreativeState state) => state switch { CreativeState.Review => "In review", CreativeState.Changes => "Changes requested", _ => state.ToString() };
+    private static string Money(decimal value) => "R"+value.ToString("N0",CultureInfo.InvariantCulture);
+    private static string Rate(decimal n, decimal d, bool bar=false) => d == 0 ? (bar ? "0%" : "—") : (100*n/d).ToString("0.##",CultureInfo.InvariantCulture)+"%";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Desk.Team && !Desk.Guest) return;
+        var get = HttpMethods.IsGet(Http.Request.Method);
+        month = DateOnly.TryParseExact(Month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var m)
+            && m.Year is > 1 and < 9999 ? m : today.AddDays(1-today.Day);
+        first = month.AddDays(-(((int)month.DayOfWeek+6)%7));
+        items = await Desk.Visible.AsNoTracking().OrderBy(x => x.Day).ThenBy(x => x.Time).ToListAsync();
+        current = items.Find(x => x.Id == Id);
+        if (get && current != null) Decision.Revision = current.Revision;
+        if (!Desk.Team) return;
+        campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(x => x.Start).ToDictionaryAsync(x => x.Id);
+        if (View == "overview") deals = await Db.Set<Deal>().AsNoTracking().ToListAsync();
+        if (View == "campaign" && Id != null && !campaigns.ContainsKey(Id.Value)) error = "Campaign unavailable.";
+        if (View == "edit" && current != null)
+        {
+            guests = await Desk.PartnersAsync();
+            history = await Db.Set<CreativeReview>().Where(r => r.CreativeId == Id).OrderByDescending(r => r.Revision).ToListAsync();
+            var participantIds = history.Select(r => r.ActorId)
+                .Union(history.Where(r => r.ReviewerId.HasValue).Select(r => r.ReviewerId!.Value)).ToArray();
+            people = await (from member in Db.Memberships join user in Db.Users on member.UserId equals user.Id
+                            where participantIds.Contains(user.Id)
+                            select new { user.Id, user.DisplayName, user.Email })
+                .ToDictionaryAsync(x => x.Id, x => string.IsNullOrWhiteSpace(x.DisplayName) ? x.Email ?? "Member" : x.DisplayName);
+        }
+        if (!get) return;
+        Plan = campaigns.GetValueOrDefault(Id ?? Guid.Empty) ?? new Campaign { Start = today, End = today.AddDays(30) };
+        var date = DateOnly.TryParseExact(Day,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed) ? parsed : today;
+        var chosen = campaigns.GetValueOrDefault(Campaign ?? Guid.Empty) ?? campaigns.Values.FirstOrDefault(c => c.Start <= date && c.End >= date) ?? campaigns.Values.FirstOrDefault();
+        Post = current ?? new Creative { Day = chosen != null && (date < chosen.Start || date > chosen.End) ? chosen.Start : date,
+            Time = new TimeOnly(9,0), Channel = MarketingDesk.Channels[0], CampaignId = chosen?.Id ?? Guid.Empty };
+        if (Draft != null && View == "edit" && Id == null)
+        {
+            var source = await ExpertsDesk.Mine.SingleOrDefaultAsync(t => t.Id == Draft && t.State == DraftState.Review);
+            if (source?.Answer is string copy && copy.Length <= 6000) Post.Copy = copy;
+            else error = "Draft unavailable or longer than 6,000 characters.";
+        }
+    }
+
+    private async Task SavePlan()
+    {
+        error = await Desk.CampaignAsync(Id,Plan);
+        if (error == null) Nav.NavigateTo("/marketing?view=campaigns");
+    }
+    private async Task SavePost()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        var file = form.Files.GetFile("image");
+        if (file?.Length > 3145728) { error = "Choose an image up to 3 MB."; return; }
+        using var buffer = new MemoryStream();
+        if (file != null) await file.CopyToAsync(buffer);
+        error = await Desk.SaveAsync(Id,Post,buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"));
+        if (error == null) Nav.NavigateTo(Id == null ? "/marketing?view=studio" : $"/marketing?view=edit&id={Id}");
+    }
+    private async Task Act()
+    {
+        if (Id == null) return;
+        var action = (await Http.Request.ReadFormAsync())["action"].ToString();
+        error = await Desk.ActAsync(Id.Value,Decision.Revision,action,Decision.Reviewer,Decision.Note);
+        if (error == null) Nav.NavigateTo(Desk.Guest ? "/marketing" : $"/marketing?view=edit&id={Id}");
+    }
+    public sealed class ReviewInput
+    {
+        public int Revision { get; set; }
+        public Guid? Reviewer { get; set; }
+        public string? Note { get; set; }
+    }
+}

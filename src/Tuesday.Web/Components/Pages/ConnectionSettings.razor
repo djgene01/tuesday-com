@@ -1,0 +1,334 @@
+﻿@page "/integrations/settings"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Application.Tenancy
+@using Tuesday.Domain.Tenancy
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ConnectionStore Store
+@inject ITenantContext Tenant
+@inject TuesdayDbContext Db
+@inject HermesExperts Hermes
+@inject HermesWebhook Hook
+@inject NavigationManager Nav
+@inject IWebHostEnvironment Environment
+
+<PageTitle>Connection settings · Tuesday</PageTitle>
+<div class="agents connect hub-admin" data-enhance-nav="false">
+    <header>
+        <div><div class="eyebrow"><a href="/integrations">INTEGRATIONS</a> <span>/</span> ADMIN</div>
+            <h1>Connection settings</h1><p>Manage accounts and AI services for this company.</p>
+        </div>
+        <a class="btn" href="/integrations">← Channels</a>
+    </header>
+    <div class="hub-layout">
+        <aside class="panel">
+            @foreach (var key in Order)
+            {
+                @if (key == "Hermes") { <h3>Hermes</h3> }
+                @if (key == "Webhook" && Hermes.CanConnect)
+                {
+                    <a href="/integrations/openai"><span class="avatar Leads">AI</span> ChatGPT subscription</a>
+                }
+                @if (key == "Gmail") { <h3>Delivery channels</h3> }
+                @if (key == "Leads") { <h3>Website</h3> }
+                <a href="/integrations/settings?provider=@key" aria-current="@(key == provider ? "page" : null)">
+                    <span class="avatar @key">@Initial(key)</span> @Title(key)
+                    <i class="@(State(key) == "Enabled" ? "on" : "")" title="@State(key)"></i>
+                </a>
+            }
+        </aside>
+        <div class="hub-body">
+            @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+            @if (success != null) { <Alert Kind="AlertKind.Success">@success</Alert> }
+            <section class="panel">
+                <div class="sectionTop">
+                    <div class="person"><span class="avatar @provider">@Initial(provider)</span>
+                        <div><h2>@Title(provider)</h2>
+                            <p>@(value.Revision > 0 ? $"Company override · revision {value.Revision}" : "Deployment defaults")</p></div>
+                    </div>
+                    <span class="status @(State(provider) == "Enabled" ? "active" : "")">@State(provider)</span>
+                </div>
+                @if (value.Locked) { <p class="notice">Could not unlock the saved configuration. Restore your key ring before making changes.</p> }
+                @if (provider == "Hermes")
+                {
+                    <p>Control model runs across Experts, Academy and scheduled drafting. Pausing can cause scheduled runs to fail. No messages are sent by this switch.</p>
+                    <p class="notice">@BridgeStatus</p>
+                    @if (Hermes.CanConnect)
+                    {
+                        <p><a href="/integrations/openai">@(catalog?.CodexConnected == true ? "Manage my ChatGPT subscription" : "Connect my ChatGPT subscription") →</a></p>
+                    }
+                    <a href="/agents/hermes">Manage my agents and models →</a>
+                }
+                <EditForm Model="form" FormName="connection" method="post" OnSubmit="Update" autocomplete="off">
+                    @Stamp
+                    @if (provider == "Leads")
+                    {
+                        <p>Accept server-to-server enquiries and create a CRM contact, deal and follow-up.</p>
+                        <code class="endpoint">POST @(Nav.BaseUri)integrations/leads/@Tenant.TenantId</code>
+                        <label>Lead owner<select name="owner" required>
+                            @foreach (var person in owners)
+                            {
+                                <option value="@person.Id" selected="@(person.Id == owner)">@person.Email</option>
+                            }
+                        </select></label>
+                        @Secret("key","Bearer key")
+                        <p>Use a random secret of 32 or more characters. Keep the key on your website server. Send a JSON body with eventId, company, name, email and optional note.</p>
+                    }
+                    else if (provider == "Webhook")
+                    {
+                        <p>Send a signed summary to the local Hermes messaging gateway. First configure a dedicated generic V2 route in Hermes on loopback port 8644.</p>
+                        <label>Hermes route name<input name="account" value="@entry.Account" required maxlength="64" placeholder="tuesday-outbox" /></label>
+                        @Secret("key","Route signing secret")
+                        <p>Match the route’s secret of at least 32 characters. This is separate from your Nous key. <a href="https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/messaging/webhooks.mdx" target="_blank" rel="noreferrer">Hermes setup ↗</a></p>
+                    }
+                    else if (provider != "Hermes")
+                    {
+                        <p>@Help</p>
+                        <label>@AccountLabel<input type="@(Mail ? "email" : "text")" name="account" required maxlength="254" value="@entry.Account" /></label>
+                        @if (!Mail)
+                        {
+                            <label>@(provider == "LinkedIn" ? "LinkedIn API month · YYYYMM" : "Graph API version · vNN.0")
+                                <input name="version" value="@entry.Version" required maxlength="6" placeholder="@(provider == "LinkedIn" ? "YYYYMM" : "vNN.0")" /></label>
+                        }
+                        <div class="auth-choice">
+                            @if (Mail)
+                            {
+                                <label>Credential type<select name="mode">
+                                    <option value="token" selected="@(!Refresh)">Access token</option>
+                                    <option value="oauth" selected="@Refresh">OAuth refresh grant</option>
+                                </select></label>
+                            }
+                            <div class="access-token">@Secret("token","Access token")</div>
+                            @if (Mail)
+                            {
+                                <div class="refresh-grant">
+                                    <label>Client ID<input name="clientId" maxlength="512" value="@entry.ClientId" /></label>
+                                    @Secret("clientSecret","Client secret")
+                                    @Secret("refreshToken","Refresh token")
+                                </div>
+                            }
+                        </div>
+                        <p>You can save just the account for drafts. A sending credential is required to enable delivery. Every send still requires approval.</p>
+                        <label>Hermes drafting assistant<select name="expert">
+                            <option value="">Off</option>
+                            @foreach (var role in HermesExperts.ConversationRoles)
+                            {
+                                <option value="@role" selected="@(entry.Expert == role)">@role</option>
+                            }
+                        </select></label>
+                        <p>Offer this expert when preparing a @Title(provider) draft. Each team member uses their own Hermes model settings.</p>
+                    }
+                    @if (provider != "Hermes")
+                    {
+                        <p class="notice">@(value.HasCredential ? "A credential is stored. Leave secret fields blank to retain it for the same account." : "No saved credential.") Secrets are never displayed. Use a new secret when switching accounts or credential types.</p>
+                    }
+                    <label class="hub-toggle"><input type="checkbox" name="enabled" value="yes" checked="@entry.Enabled" />
+                        @(provider switch { "Hermes" => "Allow Hermes model runs", "Webhook" => "Allow manual summaries", "Leads" => "Accept website leads", _ => "Enable approved deliveries" })
+                    </label>
+                    <footer>
+                        @if (provider != "Hermes") { <button name="action" value="check">Check fields</button> }
+                        <button name="action" value="save" class="primary">Save settings</button>
+                    </footer>
+                </EditForm>
+            </section>
+            @if (provider == "Hermes" && Hermes.CanConnect && catalog != null)
+            {
+                <section class="panel">
+                    <h2>@(catalog.Connected ? "Replace Nous key" : "Connect Nous")</h2>
+                    <p>Use a <a href="https://portal.nousresearch.com/docs/models-and-api" target="_blank" rel="noreferrer">dedicated Nous API key</a>. Hermes tests it with a short hello request limited to eight output tokens. Charges may apply. A successful test replaces the company key on the private bridge.</p>
+                    <EditForm Model="form" FormName="nous" method="post" OnSubmit="Connect" autocomplete="off">
+                        @Stamp
+                        <label>New Nous API key<input type="password" name="providerKey" autocomplete="new-password" minlength="12" maxlength="4096" required /></label>
+                        <label>Test model<select name="model">
+                            @foreach (var model in catalog.Models.Where(m => !HermesExperts.IsSubscription(m))) { <option selected="@(model == catalog.DefaultModel)">@model</option> }
+                        </select></label>
+                        <footer><button class="primary">Test and save key</button></footer>
+                    </EditForm>
+                </section>
+            }
+            @if (provider == "Webhook" && value.Enabled)
+            {
+                <section class="panel">
+                    <h2>Send outbox summary</h2>
+                    <p>Sends only counts of requests awaiting approval and uncertain deliveries, plus an event ID and type. The configured route may run an agent or notify its destination.</p>
+                    <EditForm Model="form" FormName="summary" method="post" OnSubmit="Summary">
+                        @Stamp
+                        <label class="hub-toggle"><input name="confirm" type="checkbox" value="yes" required /> I have verified the route and destination.</label>
+                        <footer><button class="primary">Send summary to Hermes</button></footer>
+                    </EditForm>
+                </section>
+            }
+            @if (provider != "Hermes" && (value.Revision > 0 || value.Account.Length > 0 || value.HasCredential))
+            {
+                <section class="panel">
+                    @if (value.Enabled)
+                    {
+                        <EditForm Model="form" FormName="pause" method="post" OnSubmit="Pause">
+                            @Stamp
+                            <button>Pause connection</button> Keep the saved account and credentials.
+                        </EditForm>
+                    }
+                    <details><summary>Disconnect and clear settings</summary>
+                        <EditForm Model="form" FormName="clear" method="post" OnSubmit="Clear">
+                            @Stamp
+                            <label class="hub-toggle"><input name="confirmClear" type="checkbox" value="yes" required /> Remove the site credentials and keep this connection off. Revoke provider access separately.</label>
+                            <footer><button>Clear connection</button></footer>
+                        </EditForm>
+                    </details>
+                </section>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Provider { get; set; }
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private static readonly string[] Order = ["Hermes","Webhook","Gmail","Outlook","WhatsApp","LinkedIn","Facebook","Instagram","Leads"];
+    private readonly object form = new();
+    private readonly Dictionary<string,ConnectionValues> settings = [];
+    private string provider = "Gmail";
+    private ConnectionValues value = new();
+    private HermesCatalog? catalog;
+    private List<(Guid Id,string Email)> owners = [];
+    private string? success, error;
+    private Guid? owner;
+    private bool Mail => provider is "Gmail" or "Outlook";
+    private ConnectionValues entry = new();
+    private bool Refresh;
+    private string State(string key)
+    {
+        var stored = settings[key];
+        if (stored.Locked) return "Locked";
+        if (!stored.Enabled) return "Off";
+        if (key == "Hermes" && (!Hermes.Ready || (provider == "Hermes" && Hermes.Managed && catalog?.Connected != true && catalog?.CodexConnected != true)))
+            return "Setup needed";
+        if (Enum.TryParse<Channel>(key, out var channel) && !ChannelGateway.Describe(channel, stored).Configured)
+            return "Setup needed";
+        return "Enabled";
+    }
+    private string BridgeStatus => catalog == null ? (Hermes.Managed ? "Private bridge unavailable. Check the service and reload." :
+        "Managed bridge unavailable. Server configuration is required for provider changes.") :
+        $"Private bridge online · {catalog.Models.Length} models · Nous {(catalog.Connected ? "connected" : "not connected")}";
+    private static string Title(string key) => key switch
+    {
+        "Webhook" => "Hermes webhook", "Leads" => "Lead capture", "Outlook" => "Microsoft 365",
+        "Gmail" => "Google Workspace", "WhatsApp" => "WhatsApp Business", _ => key
+    };
+    private static string Initial(string key) => key switch
+    {
+        "Hermes" => "✦", "Webhook" => "↗", "Leads" => "+", "LinkedIn" => "in", "WhatsApp" => "WA",
+        "Instagram" => "IG", "Outlook" => "M", _ => key[..1]
+    };
+    private string AccountLabel => provider switch
+    {
+        "WhatsApp" => "Phone number ID", "Facebook" => "Page ID", "Instagram" => "Professional account ID",
+        "LinkedIn" => "Author URN", _ => "Sending email address"
+    };
+    private string Help => provider switch
+    {
+        "Gmail" => "Use a Gmail mailbox authorised for gmail.send.",
+        "Outlook" => "Use a Microsoft mailbox authorised for Mail.Send.",
+        "LinkedIn" => "Enter an approved organisation or person URN, for example urn:li:organization:123.",
+        "Instagram" => "Use the numeric professional account ID linked to a Facebook Page.",
+        "WhatsApp" => "Use the numeric Cloud API phone number ID, not the phone number.",
+        _ => "Use your numeric Page ID and a Page token with publishing permission."
+    };
+    private RenderFragment Secret(string key, string label) => @<label>@label<input name="@key" type="password"
+        maxlength="8192" autocomplete="new-password" placeholder="@(value.HasCredential ? "Stored · enter to replace" : "Enter secret")" /></label>;
+    private RenderFragment Stamp => @<div hidden>
+        <input type="hidden" name="revision" value="@value.Revision" />
+        <input type="hidden" name="provider" value="@provider" />
+    </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        if (Provider != null && Order.Contains(Provider)) provider = Provider;
+        foreach (var key in Order) settings[key] = Store.Read(key);
+        value = settings[provider];
+        entry = value;
+        Refresh = value.Token.Length == 0 && value.RefreshToken.Length > 0;
+        if (provider == "Leads")
+        {
+            var admins = await (from m in Db.Memberships join u in Db.Users on m.UserId equals u.Id
+                where m.Role == TenantRole.Admin select new { u.Id, u.Email }).ToListAsync();
+            owners = admins.Select(a => (a.Id, a.Email ?? "Administrator")).ToList();
+            owner = Guid.TryParse(value.Owner, out var id) ? id : Tenant.UserId;
+        }
+        if (provider == "Hermes") catalog = await Hermes.CatalogAsync(Http.RequestAborted);
+        if (HttpMethods.IsGet(Http.Request.Method) && Saved == value.Revision.ToString() && value.Revision > 0)
+            success = "Settings saved. These changes apply to the whole company.";
+        if (HttpMethods.IsGet(Http.Request.Method) && Saved == "provider" && catalog?.Connected == true)
+            success = "Hermes confirmed the provider key. Existing agents keep their model selections.";
+        if (HttpMethods.IsGet(Http.Request.Method) && Saved == "summary" && provider == "Webhook")
+            success = "Hermes accepted the summary. Check delivery in the gateway.";
+    }
+
+    private async Task<IFormCollection?> Posted()
+    {
+        if (!Tenant.IsResolved || Tenant.Role != TenantRole.Admin || (!Http.Request.IsHttps && !Environment.IsDevelopment()))
+        {
+            error = "Use an administrator account over HTTPS.";
+            return null;
+        }
+        var data = await Http.Request.ReadFormAsync(Http.RequestAborted);
+        if (data["provider"].ToString() == provider && data["revision"].ToString() == value.Revision.ToString()) return data;
+        error = "Settings changed. Reload and review the current account.";
+        return null;
+    }
+    private Task Update() => Save(null);
+    private Task Clear() => Save("clear");
+    private Task Pause() => Save("pause");
+    private async Task Save(string? operation)
+    {
+        if (await Posted() is not { } data) return;
+        var action = operation ?? (data["action"] == "check" ? "check" : "save");
+        error = await Store.UpdateAsync(provider, value.Revision, data, action, Http.RequestAborted);
+        if (operation == null && (error != null || action == "check"))
+        {
+            entry = new() { Account = data["account"].ToString(), Version = data["version"].ToString(),
+                ClientId = data["clientId"].ToString(), Expert = data["expert"].ToString(), Enabled = data["enabled"] == "yes" };
+            Refresh = data["mode"] == "oauth";
+            if (Guid.TryParse(data["owner"], out var id)) owner = id;
+        }
+        if (error != null) return;
+        if (action == "check") { success = "Fields are valid. Nothing was sent or saved. Provider permissions are unverified. Re-enter secrets to save."; return; }
+        Nav.NavigateTo($"/integrations/settings?provider={provider}&saved={value.Revision+1}");
+    }
+
+    private async Task Connect()
+    {
+        if (provider != "Hermes" || !Hermes.CanConnect || await Posted() is not { } data) return;
+        try
+        {
+            if (await Hermes.ConnectAsync(data["providerKey"].ToString().Trim(), data["model"].ToString(), Http.RequestAborted))
+            {
+                Db.AuditEntries.Add(Tuesday.Domain.Auditing.AuditEntry.Record(Tenant.TenantId!.Value,
+                    Tenant.UserId, "integration.provider.updated", "Integration", "Hermes"));
+                await Db.SaveChangesAsync();
+                Nav.NavigateTo("/integrations/settings?provider=Hermes&saved=provider");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { }
+        error = "The bridge did not confirm the new key. Check the provider and model.";
+    }
+
+    private async Task Summary()
+    {
+        if (provider != "Webhook" || await Posted() is not { } data || data["confirm"] != "yes") return;
+        try
+        {
+            if (await Hook.SendSummaryAsync(value.Revision, Http.RequestAborted))
+            {
+                Nav.NavigateTo("/integrations/settings?provider=Webhook&saved=summary");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
+        error = "No confirmation from Hermes. Check the route, signature and gateway history before retrying.";
+    }
+}

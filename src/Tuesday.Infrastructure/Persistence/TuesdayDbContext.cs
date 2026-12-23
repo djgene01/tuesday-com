@@ -28,6 +28,8 @@ public sealed class TuesdayDbContext(
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<AcademyProgress> AcademyProgress => Set<AcademyProgress>();
+    public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
 
@@ -144,6 +146,21 @@ public sealed class TuesdayDbContext(
             entity.HasQueryFilter(tenant => TenantFilterValue != null && tenant.Id == TenantFilterValue);
         });
 
+        builder.Entity<IntegrationSetting>(entity =>
+        {
+            entity.ToTable("integration_settings");
+            entity.HasKey(x => new { x.TenantId, x.Provider });
+            entity.Property(x => x.Provider).HasMaxLength(48);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+        });
+
+        builder.Entity<AcademyProgress>(entity =>
+        {
+            entity.ToTable("academy_progress");
+            entity.HasKey(x => new { x.TenantId, x.UserId, x.Lesson });
+            entity.Property(x => x.Lesson).HasMaxLength(48);
+        });
+
         builder.Entity<Membership>(entity =>
         {
             entity.ToTable("memberships");
@@ -217,7 +234,12 @@ public sealed class TuesdayDbContext(
             entity.ToTable("items");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Name).HasMaxLength(500).IsRequired();
-            entity.Property(x => x.Seq).UseIdentityByDefaultColumn();
+            if (Database.IsSqlite())
+            {
+                entity.Property(x => x.Seq).HasDefaultValue(0L);
+                entity.ToTable("items", t => t.UseSqlReturningClause(false));
+            }
+            else entity.Property(x => x.Seq).UseIdentityByDefaultColumn();
             entity.HasIndex(x => new { x.BoardId, x.Seq }).IsUnique();
             entity.HasIndex(x => new { x.BoardId, x.Position });
             entity.HasIndex(x => new { x.GroupId, x.Position });
@@ -402,6 +424,94 @@ public sealed class TuesdayDbContext(
             entity.HasIndex(x => new { x.UserId, x.RevokedAt });
         });
 
+        builder.Entity<PartnerCompany>().HasOne<PartnerLogo>().WithMany().HasForeignKey(x => x.LogoId);
+        builder.Entity<PartnerCompany>().HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+        builder.Entity<PartnerMember>().HasIndex(x => new { x.TenantId, x.PartnerId, x.UserId }).IsUnique();
+        builder.Entity<PartnerMember>().HasOne<PartnerCompany>().WithMany().HasForeignKey(x => x.PartnerId);
+        builder.Entity<PartnerCampaign>().HasIndex(x => new { x.TenantId, x.PartnerId, x.CampaignId }).IsUnique();
+        builder.Entity<PartnerCampaign>().HasOne<PartnerCompany>().WithMany().HasForeignKey(x => x.PartnerId);
+        builder.Entity<PartnerCampaign>().HasOne<Campaign>().WithMany().HasForeignKey(x => x.CampaignId);
+        builder.Entity<PartnerNote>().HasIndex(x => new { x.TenantId, x.ShareId, x.Created });
+        builder.Entity<PartnerFile>().HasOne<PartnerCompany>().WithMany().HasForeignKey(x => x.PartnerId);
+        builder.Entity<PartnerFile>().HasIndex(x => new { x.TenantId, x.PartnerId, x.Created });
+        builder.Entity<Campaign>(entity =>
+        {
+            entity.HasIndex(c => new { c.TenantId, c.Start });
+            entity.Property(c => c.Budget).HasPrecision(18, 2);
+            entity.Property(c => c.Spend).HasPrecision(18, 2);
+            entity.Property(c => c.Revision).IsConcurrencyToken();
+        });
+        builder.Entity<Creative>(entity =>
+        {
+            entity.HasOne<Campaign>().WithMany().HasForeignKey(c => c.CampaignId);
+            entity.HasOne<CreativeImage>().WithMany().HasForeignKey(c => c.AssetId);
+            entity.HasIndex(c => new { c.TenantId, c.Day });
+            entity.HasIndex(c => new { c.TenantId, c.ReviewerId, c.State });
+            entity.Property(c => c.Revision).IsConcurrencyToken();
+        });
+        builder.Entity<CreativeReview>().HasOne<Creative>().WithMany().HasForeignKey(r => r.CreativeId);
+        builder.Entity<Deal>(entity =>
+        {
+            entity.HasIndex(d => new { d.TenantId, d.Stage, d.CloseDate });
+            entity.Property(d => d.Value).HasPrecision(18, 2);
+            entity.Property(d => d.Revision).IsConcurrencyToken();
+            entity.HasOne<Company>().WithMany().HasForeignKey(d => d.CompanyId);
+            entity.HasOne<Contact>().WithMany().HasForeignKey(d => d.ContactId);
+        });
+        builder.Entity<DealEvent>().HasOne<Deal>().WithMany().HasForeignKey(x => x.DealId);
+        builder.Entity<DealEvent>().HasIndex(x => new { x.TenantId, x.DealId, x.Created });
+        builder.Entity<Company>().HasIndex(x => new { x.TenantId, x.Name });
+        builder.Entity<Contact>().HasIndex(x => new { x.TenantId, x.CompanyId });
+        builder.Entity<Contact>().HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
+        builder.Entity<Interaction>().HasIndex(x => new { x.TenantId, x.ContactId, x.Created });
+        builder.Entity<Interaction>().HasOne<Contact>().WithMany().HasForeignKey(x => x.ContactId);
+        builder.Entity<ExpertTurn>(entity =>
+        {
+            entity.HasIndex(x => new { x.TenantId, x.OwnerId, x.Expert, x.Created });
+            entity.HasIndex(x => new { x.TenantId, x.State, x.Due });
+            entity.Property(x => x.State).IsConcurrencyToken();
+        });
+
+        builder.Entity<AgentPlan>(entity =>
+        {
+            entity.HasIndex(x => new { x.TenantId, x.OwnerId, x.Expert }).IsUnique();
+            entity.HasIndex(x => new { x.TenantId, x.NextDue });
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.Property(x => x.NextDue).IsConcurrencyToken();
+        });
+        builder.Entity<ExpertTurn>().HasIndex(x => new { x.TenantId, x.OwnerId, x.PlanId, x.State });
+        builder.Entity<Delivery>(entity =>
+        {
+            entity.HasIndex(x => new { x.TenantId, x.Origin }).IsUnique();
+            entity.HasIndex(x => new { x.TenantId, x.State, x.Created });
+            entity.Property(x => x.State).IsConcurrencyToken();
+        });
+        builder.Entity<LeadReceipt>().HasIndex(x => new { x.TenantId, x.EventId }).IsUnique();
+        builder.Entity<FollowRule>().HasKey(x => x.TenantId);
+        builder.Entity<FollowRule>().Property(x => x.Revision).IsConcurrencyToken();
+        builder.Entity<Deal>(e =>
+        {
+            e.Property(x => x.DirectCost).HasPrecision(18, 2);
+            e.HasOne<Campaign>().WithMany().HasForeignKey(x => x.CampaignId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PartnerCompany>().WithMany().HasForeignKey(x => x.PartnerId).OnDelete(DeleteBehavior.SetNull);
+        });
+        builder.Entity<ExecutiveLayout>(e =>
+        {
+            e.HasKey(x => new { x.TenantId, x.OwnerId });
+            e.Property(x => x.Target).HasPrecision(18, 2);
+            e.Property(x => x.Revision).IsConcurrencyToken();
+            e.Property(x => x.NextDue).IsConcurrencyToken();
+            e.HasIndex(x => x.NextDue);
+        });
+        builder.Entity<ExecutiveBrief>().HasIndex(x => new { x.TenantId, x.OwnerId, x.Days, x.Created });
+        if (Database.IsSqlite())
+        {
+            var utc = new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset, long>(
+                value => value.UtcTicks, ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(x => x.GetProperties()))
+                if ((Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(DateTimeOffset))
+                    property.SetValueConverter(utc);
+        }
         ApplyTenantFilters(builder);
     }
 

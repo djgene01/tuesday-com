@@ -18,6 +18,8 @@ public sealed class ApiQuotaService(
     IConfiguration configuration,
     ILogger<ApiQuotaService> logger)
 {
+    private static readonly Dictionary<string, int> LocalCounts = [];
+    private static DateOnly localDay;
     public const int DefaultDailyLimit = 1000;
 
     public int DailyLimit =>
@@ -31,6 +33,16 @@ public sealed class ApiQuotaService(
         var reset = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
         var retryAfter = (int)Math.Ceiling((reset - now).TotalSeconds);
 
+        if (redis.LocalOnly)
+        {
+            lock (LocalCounts)
+            {
+                var today = DateOnly.FromDateTime(now.UtcDateTime);
+                if (today != localDay) { LocalCounts.Clear(); localDay = today; }
+                var count = LocalCounts[tokenHash] = LocalCounts.GetValueOrDefault(tokenHash) + 1;
+                return new QuotaDecision(count <= DailyLimit, Math.Max(0, DailyLimit - count), retryAfter);
+            }
+        }
         var key = $"api-quota:{now:yyyyMMdd}:{tokenHash}";
 
         try

@@ -1,0 +1,12 @@
+model:
+  provider: custom
+  default: qwen
+  base_url: http://model:8080/v1
+  api_key: local
+platform_toolsets:
+  api_server: []
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+agent:
+  max_turns: 1

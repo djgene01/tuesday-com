@@ -1,0 +1,164 @@
+@page "/partners/manage"
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageMembers")]
+@inject PartnerAccess Access
+@inject NavigationManager Nav
+
+<PageTitle>Partner access · Tuesday</PageTitle>
+<div class="studio">
+    <header>
+        <div><small>ADMIN / PARTNERS</small><h1>Partner access</h1></div>
+        <a href="/partners">Partner workspaces</a>
+    </header>
+    <div class="columns">
+        <aside>
+            <a class="@(Partner == null ? "chosen" : "")" href="/partners/manage">＋ New company</a>
+            @foreach (var item in companies)
+            {
+                <a href="@Link(item.Id)" class="@(Partner == item.Id ? "chosen" : "")">@item.Name</a>
+            }
+        </aside>
+        <section>
+            @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+            @if (Partner == null || selected != null)
+            {
+                <article>
+                    <h2>@(selected?.Name ?? "New partner company")</h2>
+                    @if (selected == null)
+                    {
+                        <p>Start with an empty partner workspace. Add guests and choose what to share after creating it.</p>
+                    }
+                    else
+                    {
+                        <a href="/partners?partner=@selected.Id">Open partner workspace ↗</a>
+                    }
+                    <EditForm Model="Profile" FormName="profile" method="post" OnValidSubmit="SaveAsync">
+                        <label>Company name<InputText maxlength="120" required @bind-Value="Profile.Name" /></label>
+                        <button type="submit">@(selected == null ? "Create company" : "Save name")</button>
+                    </EditForm>
+                </article>
+            }
+            @if (selected != null)
+            {
+                <EditForm Model="Assignment" FormName="access" method="post" OnValidSubmit="ChangeAsync">
+                    <article>
+                        <h2>Guests · @guests.Count(g => g.Shared)</h2>
+                        <p>Guests can access this company's shared campaigns, discussions and files. Removing a guest here leaves independent board grants and individual creative reviews in place.</p>
+                        @foreach (var guest in guests.Where(g => g.Shared))
+                        {
+                            <div class="access-row">
+                                <span>@guest.Label</span>
+                                <button type="submit" class="quiet" name="action" value="remove-@guest.Id" aria-label="Remove @guest.Label">Remove</button>
+                            </div>
+                        }
+                        @if (guests.Any(g => !g.Shared))
+                        {
+                            <label>Guest account
+                                <InputSelect @bind-Value="Assignment.Guest">
+                                    <option value="@Guid.Empty">Choose a guest</option>
+                                    @foreach (var g in guests.Where(g => !g.Shared))
+                                    {
+                                        <option value="@g.Id">@g.Label</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <button type="submit" name="action" value="add">Add guest</button>
+                        }
+                        <a class="back" href="/workspace#partners">Invite a new guest →</a>
+                    </article>
+                    <article>
+                        <h2>Shared campaigns · @campaigns.Count(c => c.Shared)</h2>
+                        <p>Share campaign names, dates and a discussion with all guests of @selected.Name. Budgets, briefs and results stay internal. Removing a campaign also hides its discussion.</p>
+                        @foreach (var campaign in campaigns.Where(c => c.Shared))
+                        {
+                            <div class="access-row">
+                                <span>@campaign.Label</span>
+                                <button type="submit" class="quiet" name="action" value="unshare-@campaign.Id" aria-label="Stop sharing @campaign.Label">Stop sharing</button>
+                            </div>
+                        }
+                        @if (campaigns.Any(c => !c.Shared))
+                        {
+                            <label>Marketing campaign
+                                <InputSelect @bind-Value="Assignment.Campaign">
+                                    <option value="@Guid.Empty">Choose a campaign</option>
+                                    @foreach (var c in campaigns.Where(c => !c.Shared))
+                                    {
+                                        <option value="@c.Id">@c.Label</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <button type="submit" name="action" value="share">Share campaign</button>
+                        }
+                        <a class="back" href="/marketing?view=campaign">Create a campaign →</a>
+                    </article>
+                </EditForm>
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public Guid? Partner { get; set; }
+    [SupplyParameterFromForm(FormName = "profile")] private CompanyInput Profile { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "access")] private AssignmentInput Assignment { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private List<PartnerCompany> companies = [];
+    private List<PartnerOption> campaigns = [], guests = [];
+    private PartnerCompany? selected;
+    private string? error;
+
+    private static string Link(Guid id) => $"/partners/manage?partner={id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // When every option is already shared, only remove buttons post a value.
+        Assignment ??= new();
+        companies = await Access.CompaniesAsync();
+        if (Partner is not Guid id) return;
+        selected = companies.Find(c => c.Id == id);
+        if (selected == null) { error = "Company unavailable."; return; }
+        if (HttpMethods.IsGet(Http.Request.Method)) Profile.Name = selected.Name;
+        guests = await Access.GuestsAsync(id);
+        campaigns = await Access.CampaignsAsync(id);
+    }
+
+    private async Task SaveAsync()
+    {
+        var id = Partner;
+        if (id == null) id = await Access.CreateAsync(Profile.Name);
+        else if (!await Access.RenameAsync(id.Value, Profile.Name)) id = null;
+        if (id is Guid saved) Nav.NavigateTo(Link(saved));
+        else error = "Choose a unique company name of 1–120 characters.";
+    }
+
+    private async Task ChangeAsync()
+    {
+        if (selected == null) return;
+        var action = (await Http.Request.ReadFormAsync())["action"].ToString();
+        var id = selected.Id;
+        var changed = action switch
+        {
+            "add" => await Access.SetGuestAsync(id, Assignment.Guest, true),
+            "share" => await Access.SetCampaignAsync(id, Assignment.Campaign, true),
+            _ when action.StartsWith("remove-", StringComparison.Ordinal) && Guid.TryParse(action[7..], out var guest)
+                => await Access.SetGuestAsync(id, guest, false),
+            _ when action.StartsWith("unshare-", StringComparison.Ordinal) && Guid.TryParse(action[8..], out var campaign)
+                => await Access.SetCampaignAsync(id, campaign, false),
+            _ => false
+        };
+        if (changed) Nav.NavigateTo(Link(id));
+        else error = "No change. Check the selection or refresh to see current access.";
+    }
+
+    public sealed class CompanyInput
+    {
+        public string Name { get; set; } = "";
+    }
+
+    public sealed class AssignmentInput
+    {
+        public Guid Guest { get; set; }
+        public Guid Campaign { get; set; }
+    }
+}

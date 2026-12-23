@@ -1,0 +1,120 @@
+@page "/partners/{PartnerId:guid}/files"
+@using Tuesday.Infrastructure.Queries
+@using Tuesday.Domain.Workspaces
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject PartnerAccess Access
+@inject PartnerLibrary Library
+@inject NavigationManager Nav
+
+<PageTitle>Shared files · Tuesday</PageTitle>
+<div class="studio partner-library">
+    @if (company == null)
+    {
+        <h1>Workspace unavailable</h1>
+        <a href="/partners">Back to partners</a>
+    }
+    else
+    {
+        <header>
+            <div><small>@company.Name</small><h1>Shared files</h1></div>
+            <a href="/partners?partner=@PartnerId">← Workspace</a>
+        </header>
+        @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+        <article>
+            <EditForm Model="form" FormName="partner-upload" OnValidSubmit="Upload" method="post" enctype="multipart/form-data">
+                <div class="upload-row">
+                    <div>
+                        <h2>Share a file</h2>
+                        <p>Visible to everyone in this workspace. PNG, JPEG or PDF up to 8 MB.</p>
+                    </div>
+                    <input type="file" aria-label="Choose a file" name="asset" accept=".png,.jpg,.jpeg,.pdf" required />
+                    <button type="submit">Upload file</button>
+                </div>
+            </EditForm>
+        </article>
+        <div class="filter-row">
+            <h2>Library · @files.Count</h2>
+            <nav aria-label="Filter files">
+                @foreach (var filter in new[] { "All", "Images", "Documents" })
+                {
+                    <a href="/partners/@PartnerId/files?filter=@filter" class="@(category == filter ? "active" : "")">@filter</a>
+                }
+            </nav>
+        </div>
+        @if (visible.Count == 0)
+        {
+            <article><p>@(files.Count == 0 ? "Add the first brief or image for this partner." : "No files match this filter.")</p></article>
+        }
+        else
+        {
+            <EditForm Model="form" FormName="partner-remove" OnValidSubmit="Remove" method="post">
+                <div class="asset-grid">
+                    @foreach (var file in visible)
+                    {
+                        var path = $"/partners/{PartnerId}/files/{file.Id}";
+                        <article>
+                            @if (file.Image)
+                            {
+                                <a href="@(path + "/preview")" class="preview" target="_blank" rel="noopener" aria-label="Preview @file.Name">
+                                    <img alt="@file.Name" src="@(path + "/preview")" loading="lazy" />
+                                </a>
+                            }
+                            else
+                            {
+                                <div class="preview document"><Icon Name="IconName.File" Class="h-8 w-8" /> PDF</div>
+                            }
+                            <strong>@file.Name</strong>
+                            <p>@Size(file.Size) · @file.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy") @(file.Own ? "· Yours" : "")</p>
+                            <a href="@path" download="@file.Name" data-enhance-nav="false">Download ↓</a>
+                            @if (file.Own || canManage)
+                            {
+                                <details>
+                                    <summary>Remove</summary>
+                                    <p>Remove this file for everyone in this workspace?</p>
+                                    <button type="submit" name="remove" value="@file.Id">Confirm removal</button>
+                                </details>
+                            }
+                        </article>
+                    }
+                </div>
+            </EditForm>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid PartnerId { get; set; }
+    [SupplyParameterFromQuery] public string? Filter { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object form = new();
+    private PartnerCompany? company;
+    private List<PartnerAsset> files = [], visible = [];
+    private bool canManage;
+    private string? error;
+    private string category => Filter is "Images" or "Documents" ? Filter : "All";
+    private static string Size(int n) => n >= 1048576 ? $"{n / 1048576d:0.##} MB" : $"{Math.Ceiling(n / 1024d)} KB";
+
+    protected override async Task OnInitializedAsync()
+    {
+        company = (await Access.CompaniesAsync()).FirstOrDefault(c => c.Id == PartnerId);
+        if (company == null) return;
+        canManage = await Access.CanEditAsync(PartnerId);
+        files = await Library.ListAsync(PartnerId);
+        visible = files.Where(f => category == "All" || f.Image == (category == "Images")).ToList();
+    }
+
+    private async Task Upload()
+    {
+        var data = await Http.Request.ReadFormAsync();
+        error = await Library.UploadAsync(PartnerId, data.Files.GetFile("asset"), Http.RequestAborted);
+        if (error == null) Nav.NavigateTo($"/partners/{PartnerId}/files");
+    }
+
+    private async Task Remove()
+    {
+        var data = await Http.Request.ReadFormAsync();
+        if (Guid.TryParse(data["remove"], out var file) && await Library.RemoveAsync(PartnerId, file))
+            Nav.NavigateTo($"/partners/{PartnerId}/files?filter={category}");
+        else error = "File unavailable. Refresh to see current files.";
+    }
+}

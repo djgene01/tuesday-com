@@ -1,0 +1,192 @@
+﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Tuesday.Application.Tenancy;
+using Tuesday.Domain.Tenancy;
+using Tuesday.Domain.Workspaces;
+using Tuesday.Infrastructure.Persistence;
+using Tuesday.Infrastructure.Queries;
+using Tuesday.Web;
+
+namespace Tuesday.Tests.Integration;
+
+public sealed class AgentControlTests : IDisposable
+{
+    private readonly Guid tenant = Guid.NewGuid();
+    private readonly Guid owner = Guid.NewGuid();
+    private readonly TenantContext caller = new();
+    private readonly TuesdayDbContext db;
+    private readonly Recorder recorder = new();
+    private readonly HttpClient http;
+    private readonly ExpertDesk desk;
+    private readonly DbContextOptions<TuesdayDbContext> options;
+    private readonly HermesExperts hermes;
+
+    public AgentControlTests()
+    {
+        caller.Resolve(tenant, owner, TenantRole.Member);
+        options = new DbContextOptionsBuilder<TuesdayDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        db = new TuesdayDbContext(options, caller);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [$"Hermes:Tenants:{tenant}:Endpoint"] = "http://localhost:8642/v1/chat/completions",
+            [$"Hermes:Tenants:{tenant}:ApiKey"] = "fixture"
+        }).Build();
+        http = new HttpClient(recorder);
+        hermes = new HermesExperts(http, config, caller);
+        desk = new ExpertDesk(db, caller, hermes, new WorkspaceQueries(db));
+    }
+
+    [Fact]
+    public async Task WeeklyScheduleAdvancesOnceAndSkipsMissedSlots()
+    {
+        var input = new AgentSettings { Mission = "Report", Frequency = Frequency.Weekly, Time = "00:30" };
+        Assert.True(await desk.ConfigureAsync("Executive Assistant", input, false));
+        var plan = await desk.Plans.SingleAsync();
+        var next = plan.NextDue!.Value;
+        Assert.Equal(DayOfWeek.Sunday, next.DayOfWeek);
+        Assert.Equal(new TimeSpan(22, 30, 0), next.TimeOfDay);
+
+        await using var concurrent = new TuesdayDbContext(options, caller);
+        var other = new ExpertDesk(concurrent, caller, hermes, new WorkspaceQueries(concurrent));
+        await other.Plans.LoadAsync();
+        await desk.ScheduleAsync(plan.Id, next.AddSeconds(-1));
+        Assert.Empty(await desk.Mine.ToListAsync());
+        await desk.ScheduleAsync(plan.Id, next.AddDays(16));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other.ScheduleAsync(plan.Id, next.AddDays(16)));
+        await desk.ScheduleAsync(plan.Id, next.AddDays(16));
+        Assert.Equal(next.AddDays(21), plan.NextDue);
+        var turn = await desk.Mine.SingleAsync();
+        await desk.RunDueAsync(turn.Id);
+        await desk.RunDueAsync(turn.Id);
+        Assert.Contains("Weekly report", Assert.Single(recorder.Calls));
+        Assert.Equal(DraftState.Review, turn.State);
+    }
+
+    [Fact]
+    public async Task OnlyOptedInDataReachesDirectorAndOnlyTheDraftReachesDelegate()
+    {
+        db.AddRange(new Campaign { TenantId = tenant, Name = "VisibleCampaign", End = SalesBook.Today },
+            new Deal { TenantId = tenant, Name = "HiddenDeal" },
+            new Creative { TenantId = tenant, Copy = "HiddenCopy" },
+            new ExpertTurn { TenantId = tenant, OwnerId = owner, Expert = ExpertDesk.Director,
+                Brief = "HiddenChat", Answer = "PrivateAnswer", State = DraftState.Review });
+        await db.SaveChangesAsync();
+        var input = new AgentSettings { Mission = "Coordinate", Knowledge = "PrivateRule", Campaigns = true, Handoff = "SEO specialist" };
+        Assert.False(await desk.ConfigureAsync("Brand Guardian", input, true));
+        Assert.True(await desk.ConfigureAsync(ExpertDesk.Director, input, true));
+        var main = await desk.Mine.SingleAsync(t => t.PlanId != null);
+        await desk.RunDueAsync(main.Id);
+        var prompt = Assert.Single(recorder.Calls);
+        Assert.Contains("VisibleCampaign", prompt);
+        Assert.Contains("PrivateRule", prompt);
+        Assert.DoesNotContain("Hidden", prompt);
+        var child = await desk.Mine.SingleAsync(t => t.ParentId == main.Id);
+        Assert.Equal("SEO specialist", child.Expert);
+        await desk.RunDueAsync(child.Id);
+        Assert.Contains("DraftResult", recorder.Calls.Last());
+        Assert.DoesNotContain("PrivateRule", recorder.Calls.Last());
+        Assert.DoesNotContain("VisibleCampaign", recorder.Calls.Last());
+        Assert.Equal(2, await db.Notifications.CountAsync(n => n.UserId == owner));
+        Assert.Equal(2, await desk.Mine.CountAsync(t => t.PlanId != null && t.State == DraftState.Review));
+        Assert.Empty(await db.Items.ToListAsync());
+        await desk.SubmitAsync(child.Expert, "Unrelated question", "", null);
+        Assert.DoesNotContain("DraftResult", recorder.Calls.Last());
+    }
+
+    [Fact]
+    public async Task PermissionChangesAndPauseInvalidateQueuedWork()
+    {
+        var input = new AgentSettings { Mission = "Review", Copy = true, Frequency = Frequency.Daily };
+        Assert.True(await desk.ConfigureAsync("Brand Guardian", input, true));
+        var plan = await desk.Plans.SingleAsync();
+        var first = await desk.Mine.SingleAsync();
+        input.Revision = plan.Revision;
+        input.Copy = false;
+        Assert.True(await desk.ConfigureAsync(plan.Expert, input, true));
+        Assert.False(await desk.ConfigureAsync(plan.Expert, input, true));
+        await desk.RunDueAsync(first.Id);
+        Assert.Equal(DraftState.Dismissed, first.State);
+        Assert.True(await desk.CommandAsync(plan.Expert, plan.Revision, "pause"));
+        Assert.Null(plan.NextDue);
+        Assert.False(await desk.CommandAsync(plan.Expert, plan.Revision, "run"));
+        Assert.True(await desk.CommandAsync(plan.Expert, plan.Revision, "resume"));
+        var second = await desk.Mine.SingleAsync(t => t.Id != first.Id);
+        await desk.RunDueAsync(second.Id);
+        Assert.Equal(DraftState.Dismissed, second.State);
+        Assert.Empty(recorder.Calls);
+    }
+
+    [Fact]
+    public async Task PlansArePrivateAndMembershipLossPreventsInference()
+    {
+        var input = new AgentSettings { Mission = "Report", Frequency = Frequency.Daily };
+        Assert.True(await desk.ConfigureAsync("Sales Director", input, true));
+        var plan = await desk.Plans.SingleAsync();
+        var turn = await desk.Mine.SingleAsync();
+        caller.Resolve(Guid.NewGuid(), owner, TenantRole.Admin);
+        Assert.Empty(await desk.Plans.ToListAsync());
+        caller.Resolve(tenant, Guid.NewGuid(), TenantRole.Member);
+        Assert.Empty(await desk.Plans.ToListAsync());
+        Assert.False(await desk.CommandAsync(plan.Expert, plan.Revision, "run"));
+        caller.Resolve(tenant, owner, TenantRole.Guest);
+        Assert.Empty(await desk.Plans.ToListAsync());
+        Assert.False(await desk.ConfigureAsync(plan.Expert, input, true));
+        await desk.RunDueAsync(turn.Id);
+        await desk.ScheduleAsync(plan.Id, plan.NextDue!.Value);
+        Assert.True(plan.Paused);
+        Assert.Empty(recorder.Calls);
+    }
+
+    [Fact]
+    public async Task SalesUsesOpenDealsWithoutNotesOrContacts()
+    {
+        var closed = new Deal { TenantId = tenant, Name = "ClosedDeal" };
+        closed.SaveStage(SalesStage.Won, SalesBook.Today);
+        db.AddRange(closed, new Deal { TenantId = tenant, Name = "OpenDeal",
+            FollowUp = SalesBook.Today.AddDays(-1), NextStep = "PrivateNote" });
+        await db.SaveChangesAsync();
+        var input = new AgentSettings { Mission = "Flag overdue", Pipeline = true };
+        Assert.True(await desk.ConfigureAsync("Sales Director", input, true));
+        await desk.RunDueAsync((await desk.Mine.SingleAsync()).Id);
+        var prompt = Assert.Single(recorder.Calls);
+        Assert.Contains("OpenDeal", prompt);
+        Assert.Contains("overdueFollowUp", prompt);
+        Assert.DoesNotContain("ClosedDeal", prompt);
+        Assert.DoesNotContain("PrivateNote", prompt);
+    }
+
+    [Fact]
+    public async Task ForeignCurrencyInCampaignResultsStopsReviewAndDelegation()
+    {
+        recorder.Output = "Budget of $24k";
+        var input = new AgentSettings { Mission = "Plan", Campaigns = true, Handoff = "Content editor" };
+        Assert.True(await desk.ConfigureAsync(ExpertDesk.Director, input, true));
+        var turn = await desk.Mine.SingleAsync();
+        await desk.RunDueAsync(turn.Id);
+        Assert.Equal(DraftState.Failed, turn.State);
+        Assert.Null(turn.Answer);
+        Assert.Contains("ZAR", turn.Outcome);
+        Assert.Single(await desk.Mine.ToListAsync());
+        Assert.Empty(await db.Notifications.ToListAsync());
+    }
+
+    private sealed class Recorder : HttpMessageHandler
+    {
+        public string Output { get; set; } = "DraftResult";
+        public List<string> Calls { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Get)
+                return new HttpResponseMessage { Content = new StringContent("""{"data":[]}""") };
+            Calls.Add(await request.Content!.ReadAsStringAsync(token));
+            return new HttpResponseMessage { Content = System.Net.Http.Json.JsonContent.Create(new { choices = new[] { new { message = new { content = Output } } } }) };
+        }
+    }
+
+    public void Dispose()
+    {
+        db.Dispose();
+        http.Dispose();
+    }
+}

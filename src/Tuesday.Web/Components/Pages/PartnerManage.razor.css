@@ -1,0 +1,24 @@
+﻿.access-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    border-top: 1px solid #e6e3ef;
+    gap: 8px;
+}
+
+.access-row button.quiet {
+    padding: 7px 12px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.access-row button.quiet:hover {
+    background: #ffe7e7;
+    color: #86282d;
+}
+
+@media (max-width: 560px) {
+    .studio header { align-items: flex-start; flex-direction: column; gap: 14px; }
+}

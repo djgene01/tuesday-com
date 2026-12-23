@@ -15,6 +15,7 @@ licence when a package is added.
 |---|---|---|
 | `Microsoft.*`, `System.*` | MIT | .NET runtime and extensions |
 | `Npgsql`, `Npgsql.EntityFrameworkCore.PostgreSQL` | PostgreSQL licence | permissive, MIT-like |
+| `SQLitePCLRaw.*` | Apache-2.0 | SQLite provider and native bundle for single-host deployments |
 | `OpenIddict.*` | Apache-2.0 | OIDC server/validation |
 | `Serilog.*` | Apache-2.0 | logging |
 | `OpenTelemetry.*` | Apache-2.0 | telemetry (shipped by the ASP.NET defaults) |

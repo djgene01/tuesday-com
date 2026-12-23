@@ -1,0 +1,48 @@
+﻿.portal {--violet:#5144b8;--line:#e6e3ef; color:#282644; font-size:14px}
+.vista {isolation:isolate; background:linear-gradient(110deg,#211d4a,#493c95);color:white;padding:32px 36px;position:relative;overflow:hidden;border-radius:22px;margin-bottom:24px}
+.vista svg {position:absolute;right:0;top:0;height:100%;width:47%;z-index:-1;mask-image:linear-gradient(to right,transparent,black 28%)}
+.vista small {letter-spacing:.16em;font-weight:600;text-transform:uppercase;color:#dbd5ff}
+.vista h1 {font:600 clamp(30px,3.6vw,48px)/1.14 var(--font-display,sans-serif);letter-spacing:-.04em;margin:8px 0 22px;color:white}
+.jump,.legend,.rowhead,.expert {display:flex;gap:10px;align-items:center}
+.jump,.legend {flex-wrap:wrap}
+.jump a {background:#ffffff19;border:1px solid #ffffff40;color:white;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:600;text-decoration:none;backdrop-filter:blur(10px)}
+.jump a:first-child,.jump a:hover {color:#322972;background:white}
+.split {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(300px,1fr);gap:26px}
+.portal h2 {display:flex;gap:10px;align-items:center;font:600 21px/1.3 var(--font-display,sans-serif);letter-spacing:-.02em;margin:0 0 14px}
+.portal h2 span {font:600 12px/1.5 var(--font-sans,sans-serif);letter-spacing:0;background:#ebe8fc;color:#55489e;border-radius:16px;padding:2px 9px}
+.sheet {display:block;background:white;padding:21px;border-radius:17px;border:1px solid var(--line);box-shadow:0 4px 12px #25186106;color:inherit;text-decoration:none;margin-bottom:14px;overflow-wrap:anywhere}
+.project:hover {border-color:#a799ef;box-shadow:0 6px 18px #25186110}
+.portal strong {font-size:17px;font-weight:600}
+.portal p,.legend {color:#696780;font-size:13px;line-height:1.5}
+.rowhead b {margin-left:auto;font-size:12px;white-space:nowrap}
+.symbol {display:grid;place-items:center;background:#edeafe;color:var(--violet);width:42px;height:42px;border-radius:13px;flex:none}
+.project:nth-child(2n+1) .symbol {background:#dcf5ed;color:#217461}
+.distribution {display:flex;gap:3px;height:8px;overflow:hidden;border-radius:8px;margin:20px 0 12px}
+.legend {gap:6px 18px}
+.legend b {color:#353050}
+.legend i {display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.distribution i,.legend span {--tone:#8774ed}
+.distribution i:nth-child(5n+2),.legend span:nth-child(5n+2) {--tone:#ffae5b}
+.distribution i:nth-child(5n+3),.legend span:nth-child(5n+3) {--tone:#50adce}
+.distribution i:nth-child(5n+4),.legend span:nth-child(5n+4) {--tone:#3db99b}
+.distribution i:nth-child(5n+5),.legend span:nth-child(5n+5) {--tone:#ee7b83}
+.portal i {background:var(--tone)}
+.expert {border-radius:10px;cursor:pointer;padding:11px 13px;background:#f7f7fb;margin-bottom:7px;font-weight:500;border:1px solid transparent;accent-color:var(--violet)}
+.expert:has(:checked) {background:#f0edff;color:var(--violet);border-color:#b9aff6}
+.expert:last-of-type {margin-bottom:18px}
+.portal ::deep textarea.ui-input {width:100%;height:96px;margin:12px 0 6px;padding:10px;resize:vertical}
+.portal ::deep select,.portal ::deep input.ui-input {width:100%;margin-top:6px}
+.draft {width:100%;background:var(--violet);color:white;padding:11px;font-weight:600;border-radius:10px;margin-top:14px;cursor:pointer}
+.draft:disabled {background:#ecebf3;color:#66657b;cursor:default}
+.answer {white-space:pre-wrap;margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.portal [id] {scroll-margin-top:80px}
+@media(max-width:930px){.split {grid-template-columns:minmax(0,1fr)}.vista {padding:24px}.vista svg{opacity:.5}}
+@media(max-width:620px){.vista svg{opacity:.3}.jump a{font-size:12px;padding:8px}.sheet{padding:16px}.rowhead{flex-wrap:wrap}.portal ::deep form .grid{grid-template-columns:minmax(0,1fr)}}
+
+.portal p {margin:3px 0}
+.portal hr {margin:24px 0;border:0;border-top:1px solid var(--line)}
+.grant {padding:10px;background:#f6f5fd;border-radius:8px;overflow-wrap:anywhere;margin:8px 0}
+.portal .ui-card {min-width:0}
+.portal ::deep .ui-card form .grid {grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.portal ::deep .ui-card form input,.portal ::deep .ui-card form select {min-width:0}
+.draft {border:none;box-shadow:none}

@@ -1,0 +1,143 @@
+@page "/integrations/openai"
+@using System.Security.Cryptography
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject HermesExperts Hermes
+@inject IWebHostEnvironment Environment
+@inject NavigationManager Nav
+
+<PageTitle>ChatGPT subscription · Tuesday</PageTitle>
+<div class="agents connect hub-admin personal-ai" data-enhance-nav="false">
+    <header>
+        <div>
+            <div class="eyebrow"><a href="/integrations">INTEGRATIONS</a> / <a href="/integrations/settings?provider=Hermes">HERMES</a></div>
+            <h1>ChatGPT subscription</h1>
+            <p>Use your own ChatGPT plan with selected Hermes agents.</p>
+        </div>
+        <a class="btn" href="/agents/hermes">Agents &amp; models →</a>
+    </header>
+    <div class="personal-grid">
+        <section class="panel">
+            <div class="sectionTop">
+                <div class="person">
+                    <span class="avatar Leads"><Icon Name="IconName.Sparkle" Class="h-5 w-5" /></span>
+                    <div><h2>OpenAI Codex</h2><p>Personal connection</p></div>
+                </div>
+                <span class="status @(Linked ? "active" : "")">@Label</span>
+            </div>
+            <EditForm Model="form" FormName="subscription" method="post" OnSubmit="Change" autocomplete="off">
+                @if (Linked)
+                {
+                    <h3>Your subscription is linked</h3>
+                    <p>Open an agent, choose a model under <strong>ChatGPT subscription</strong> and save. Only agents you assign will use this connection.</p>
+                    @if (!Hermes.Ready)
+                    {
+                        <p class="notice">Hermes runs are paused. Check <a href="/integrations/settings?provider=Hermes">company settings</a> before running an agent.</p>
+                    }
+                    @if (status?.State == "busy")
+                    {
+                        <p class="notice">A draft is running. Try disconnecting again when it finishes.</p>
+                    }
+                    <a href="/agents/hermes" class="btn compose">Choose an agent →</a>
+                    <details>
+                        <summary>Disconnect ChatGPT</summary>
+                        <p>This removes the saved sign-in from Hermes. Assigned agents and schedules will stop producing drafts until you reconnect or choose another model.</p>
+                        <label class="hub-toggle"><input type="checkbox" name="confirm" value="yes" required />Remove my connection</label>
+                        <footer><button name="action" value="disconnect">Confirm disconnect</button></footer>
+                    </details>
+                }
+                else if (status?.State is "pending" or "starting")
+                {
+                    @if (status.Code is { Length: > 0 } code)
+                    {
+                        <h3>Authorise Hermes on OpenAI</h3>
+                        <p>Open the secure sign-in page and enter this code. Return here after approving access.</p>
+                        <code class="device-code">@(code)</code>
+                        <p>Use this code only at <strong>auth.openai.com</strong>. Never share it. Sign-in expires within 15 minutes.</p>
+                        <a class="btn compose" target="_blank" rel="noopener noreferrer" href="https://auth.openai.com/codex/device">Open OpenAI sign-in ↗</a>
+                    }
+                    else { <p>Hermes is requesting a code. Check again in a few seconds.</p> }
+                    <footer><button name="action" value="cancel">Cancel</button><a class="btn" href="/integrations/openai">Check connection</a></footer>
+                }
+                else if (status?.State == "elsewhere")
+                {
+                    <p>Finish signing in from the browser where you started. You can try again here after the code expires.</p>
+                    <a href="/integrations/openai">Check connection</a>
+                }
+                else if (status?.State is "failed" or "limited" or "disconnected")
+                {
+                    @if (status.State != "disconnected")
+                    {
+                        <p class="notice">Sign-in could not finish. Wait a minute and try again. Check that your OpenAI account allows device sign-in.</p>
+                    }
+                    <h3>Sign in with your ChatGPT account</h3>
+                    <p>Hermes will generate a one-time code. You’ll enter it on OpenAI’s site and approve access there. You don’t need an API key.</p>
+                    <button class="primary" name="action" value="start">Connect ChatGPT →</button>
+                }
+                else
+                {
+                    <p class="notice">Unable to reach the subscription service. Use an admin account over HTTPS and check the private Hermes bridge.</p>
+                    <a href="/integrations/openai">Try again</a>
+                }
+            </EditForm>
+        </section>
+        <section class="panel personal-notes">
+            <div class="eyebrow">HOW IT WORKS</div>
+            <h3>Only your agents</h3>
+            <p>Hermes stores your sign-in on the private server. Other admins, teammates and partners cannot use it.</p>
+            <h3>Usage and data</h3>
+            <p>Selected agents send their briefs and included workspace data to OpenAI. Scheduled drafts count toward your plan limits too. Model availability depends on your account.</p>
+            <h3>Existing models stay in place</h3>
+            <p>Your company’s Nous key and existing model selections remain unchanged.</p>
+            <a href="https://developers.openai.com/codex/auth/" target="_blank" rel="noopener noreferrer">OpenAI sign-in help ↗</a>
+        </section>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object form = new();
+    private SubscriptionStatus? status;
+    private const string Cookie = "Tuesday.CodexSession";
+    private const string Path = "/integrations/openai";
+    private bool Allowed => Hermes.CanConnect && (Http.Request.IsHttps || Environment.IsDevelopment());
+    private bool Linked => status?.State is "connected" or "busy";
+    private string Label => status?.State switch
+    {
+        "connected" or "busy" => "Connected",
+        "pending" or "starting" or "elsewhere" => "Awaiting approval",
+        "disconnected" => "Not connected",
+        "failed" or "limited" => "Try again",
+        _ => "Unavailable"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        Http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (Allowed && HttpMethods.IsGet(Http.Request.Method))
+            status = await Hermes.SubscriptionAsync("status", Http.Request.Cookies[Cookie], Http.RequestAborted);
+    }
+
+    private async Task Change()
+    {
+        if (!Allowed) return;
+        var values = await Http.Request.ReadFormAsync(Http.RequestAborted);
+        var action = values["action"].ToString();
+        if (action is not ("start" or "cancel" or "disconnect") || action == "disconnect" && values["confirm"] != "yes")
+        { Nav.NavigateTo(Path); return; }
+
+        var session = Http.Request.Cookies[Cookie];
+        if (action == "start")
+        {
+            if (session is not { Length: 64 }) session = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            Http.Response.Cookies.Append(Cookie, session, new CookieOptions
+            {
+                Path = Path, Secure = Http.Request.IsHttps, HttpOnly = true,
+                SameSite = SameSiteMode.Strict, MaxAge = TimeSpan.FromMinutes(20), IsEssential = true
+            });
+        }
+        status = await Hermes.SubscriptionAsync(action, session, Http.RequestAborted);
+        if (status?.State is "pending" or "starting" or "disconnected" or "connected" or "elsewhere")
+            Nav.NavigateTo(Path);
+    }
+}

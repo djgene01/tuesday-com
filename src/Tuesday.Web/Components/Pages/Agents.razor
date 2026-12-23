@@ -1,0 +1,239 @@
+﻿@page "/agents"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject ExpertDesk Desk
+@inject HermesExperts Hermes
+@inject NavigationManager Nav
+
+<PageTitle>Agent control centre · Tuesday</PageTitle>
+<div class="agents">
+    <header>
+        <div>
+            <div class="eyebrow">AI EXPERTS <span>/</span> PRIVATE WORKSPACE</div>
+            <h1>Agent control centre</h1>
+        </div>
+        <div class="actions">
+            @if (Hermes.Managed) { <a class="btn" href="/agents/hermes">Hermes agents &amp; models →</a> }
+            else { <span class="status @(Hermes.Ready ? "active" : "")">@(Hermes.Ready ? "Hermes configured" : "Setup required")</span> }
+            <a class="btn integrations-link" href="/integrations">Integrations</a>
+            <a class="btn" href="/experts"><Icon Name="IconName.Sparkle" Class="h-4 w-4" /> Ask an expert</a>
+        </div>
+    </header>
+    <nav aria-label="Agent views">
+        <a class="@(tab == "team" ? "current" : "")" href="/agents">My team</a>
+        <a class="@(tab == "review" ? "current" : "")" href="/agents?view=review">Approvals <b>@reviewCount</b></a>
+        <a class="@(tab == "history" ? "current" : "")" href="/agents?view=history">Run history</a>
+    </nav>
+    @if (!Hermes.Ready)
+    {
+        @if (Hermes.Managed)
+        {
+            <p class="notice">Create agents and choose models now. <a href="/agents/hermes">Connect a model provider</a> before running drafts.</p>
+        }
+        else { <p class="notice">You can save settings now. Runs require a Hermes endpoint and key for this company.</p> }
+    }
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (current != null)
+    {
+        <EditForm Model="Settings" method="post" FormName="config" OnValidSubmit="Save">
+            <input type="hidden" name="Settings.Revision" value="@Settings.Revision" />
+            <div class="settings">
+                <section class="panel">
+                    <div class="person">@Avatar(current)<div><h2>@current.Role</h2><p>@current.Summary</p></div></div>
+                    @if (Hermes.Managed) { <a href="@("/agents/hermes?edit=" + Uri.EscapeDataString(current.Role))">Choose Hermes model →</a> }
+                    <label>Mission<InputTextArea rows="4" maxlength="2000" required @bind-Value="Settings.Mission" /></label>
+                    <label>Expert knowledge<InputTextArea rows="6" maxlength="3000" placeholder="Brand guidelines, product facts, audience or reporting preferences…" @bind-Value="Settings.Knowledge" /></label>
+                    <p>Drafts may include this information. Leave out credentials and personal details.</p>
+                    @if (current.Role == ExpertDesk.Director)
+                    {
+                        <label>Delegate a follow-up to
+                            <InputSelect @bind-Value="Settings.Handoff">
+                                <option value="">No delegation</option>
+                                @foreach (var name in ExpertDesk.Delegates) { <option value="@name">@name</option> }
+                            </InputSelect>
+                        </label>
+                        <p>The selected specialist automatically receives the director’s full draft before review. Both results need your approval.</p>
+                    }
+                </section>
+                <div>
+                    <section class="panel">
+                        <h2>Schedule</h2>
+                        <div class="time">
+                            <label>Repeat<InputSelect @bind-Value="Settings.Frequency">
+                                @foreach (var f in Enum.GetValues<Frequency>()) { <option value="@f">@f</option> }
+                            </InputSelect></label>
+                            <label>Time · SAST<input type="time" name="Settings.Time" value="@Settings.Time" required /></label>
+                        </div>
+                        <label>Day for weekly runs<InputSelect @bind-Value="Settings.Day">
+                            @foreach (var d in Enum.GetValues<DayOfWeek>()) { <option value="@d">@d</option> }
+                        </InputSelect></label>
+                        @if (current.Role == "Executive Assistant") { <p>Daily briefings include a weekly report on Mondays.</p> }
+                    </section>
+                    <section class="panel permissions">
+                        <h2>Read permissions</h2>
+                        <p>Each run sends the selected data to your company’s Hermes server.</p>
+                        <label><InputCheckbox @bind-Value="Settings.Campaigns" /> Campaign dates, spend and results</label>
+                        <label><InputCheckbox @bind-Value="Settings.Pipeline" /> Open deals, values and follow-up dates</label>
+                        <label><InputCheckbox @bind-Value="Settings.Copy" /> Unpublished creative copy</label>
+                    </section>
+                </div>
+            </div>
+            <footer>
+                <a href="/agents">Cancel</a>
+                <button name="action" value="save">@(paused ? "Save & resume" : "Save settings")</button>
+                <button class="primary" name="action" value="start" disabled="@(!Hermes.Ready)">@(paused ? "Resume & run now" : "Save & run now")</button>
+            </footer>
+        </EditForm>
+    }
+    else if (tab == "team")
+    {
+        <div class="overview">
+            <section class="panel roster">
+                <div class="sectionTop"><h2>My experts</h2><span>@plans.Count(p => p.NextDue != null) scheduled · @busy.Count in progress</span></div>
+                @foreach (var specialist in ExpertDesk.Team)
+                {
+                    var plan = plans.FirstOrDefault(p => p.Expert == specialist.Role);
+                    var pending = plan != null && busy.Contains(plan.Id);
+                    <div class="row">
+                        @Avatar(specialist)
+                        <div class="name">
+                            <h3>@specialist.Role</h3>
+                            <p>@specialist.Summary</p>
+                            @if (plan?.Handoff.Length > 0) { <small>↳ @plan.Handoff</small> }
+                        </div>
+                        <div class="controls">
+                            @if (plan != null)
+                            {
+                                <EditForm Model="form" FormName="@plan.Expert" method="post" OnSubmit="() => Command(plan)">
+                                    <input type="hidden" name="revision" value="@plan.Revision" />
+                                    <button type="submit" value="@(plan.Paused ? "resume" : "pause")" name="action" class="status @(plan.Paused ? "" : "active")" aria-label="@((plan.Paused ? "Resume " : "Pause ") + plan.Expert)" title="@(plan.Paused ? "Resume expert" : "Pause expert")">
+                                        @(plan.Paused ? "Resume" : pending ? "Working" : plan.Frequency.ToString()) @(plan.Paused ? "▷" : "Ⅱ")
+                                    </button>
+                                    <button type="submit" name="action" value="run" aria-label="@($"Run {specialist.Role} now")" disabled="@(pending || plan.Paused || !Hermes.Ready)">Run now</button>
+                                </EditForm>
+                            }
+                            <a class="btn" href="@("/agents?role=" + Uri.EscapeDataString(specialist.Role))">@(plan == null ? "Set up" : "Edit")</a>
+                        </div>
+                    </div>
+                }
+            </section>
+            <aside>
+                <section class="spot">
+                    <div class="eyebrow">YOUR REVIEW QUEUE</div>
+                    <strong>@reviewCount</strong><h2>@(reviewCount == 1 ? "draft needs approval" : "drafts need approval")</h2>
+                    <a href="/agents?view=review">Open approvals →</a>
+                </section>
+                <section class="panel upcoming">
+                    <div class="sectionTop"><h2>Up next</h2><span>SAST</span></div>
+                    @if (plans.All(p => p.NextDue == null)) { <p>Set a daily or weekly schedule to see upcoming runs here.</p> }
+                    @foreach (var p in plans.Where(p => p.NextDue.HasValue).OrderBy(p => p.NextDue))
+                    {
+                        <div><b>@p.Expert</b><span>@Local(p.NextDue!.Value)</span></div>
+                    }
+                </section>
+                <p class="privacy"><Icon Name="IconName.Shield" Class="h-5 w-5" /> Only you see the drafts. You decide what goes to a board.</p>
+            </aside>
+        </div>
+    }
+    else
+    {
+        <section class="panel journal">
+            <div class="sectionTop"><h2>@(tab == "review" ? "Awaiting your approval" : "Run history")</h2><a href="@($"/agents?view={tab}")">Refresh</a></div>
+            @if (runs.Count == 0) { <p>@(tab == "review" ? "No drafts waiting for your approval." : "Your first run will appear here.")</p> }
+            @foreach (var run in runs)
+            {
+                var specialist = ExpertDesk.Team.FirstOrDefault(s => s.Role == run.Expert) ?? ExpertDesk.Team[0];
+                <a class="row" href="@ExpertDesk.ReviewLink(run)">
+                    @Avatar(specialist)
+                    <div class="name">
+                        <h3>@run.Expert</h3><small>@(run.ParentId == null ? run.Trigger : "From Marketing Director") · @Local(run.Created) SAST</small>
+                        <p>@(run.Outcome ?? run.Answer ?? run.Brief)</p>
+                    </div>
+                    <span class="status @(run.State == DraftState.Review ? "ready" : "")">@run.State →</span>
+                </a>
+            }
+            <div class="pages">
+                @if (page > 1) { <a href="@($"/agents?view={tab}&page={page - 1}")">← Newer</a> }
+                @if (more) { <a href="@($"/agents?view={tab}&page={page + 1}")">Older →</a> }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Role { get; set; }
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [SupplyParameterFromForm(FormName = "config")] private AgentSettings Settings { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object form = new();
+    private Specialist? current;
+    private string? error;
+    private string tab = "team";
+    private int reviewCount, page;
+    private bool more, paused;
+    private List<AgentPlan> plans = [];
+    private List<Guid> busy = [];
+    private List<ExpertTurn> runs = [];
+    private static string Local(DateTimeOffset date) => date.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM · HH:mm");
+    private static RenderFragment Avatar(Specialist spec) => @<span class="avatar @spec.Tone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="@spec.Icon" /></svg>
+    </span>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        current = ExpertDesk.Team.FirstOrDefault(x => x.Role == Role);
+        var history = Desk.Mine.AsNoTracking().Where(x => x.PlanId != null);
+        var waiting = history.Where(x => x.State == DraftState.Review);
+        reviewCount = await waiting.CountAsync();
+        if (current == null && View is "history" or "review")
+        {
+            tab = View;
+            page = Math.Clamp(Page ?? 1, 1, 1000000);
+            runs = await (tab == "review" ? waiting : history).OrderByDescending(x => x.Created)
+                .ThenByDescending(x => x.Id).Skip((page - 1) * 20).Take(21).ToListAsync();
+            more = runs.Count > 20;
+            if (more) runs.RemoveAt(20);
+            return;
+        }
+        plans = await Desk.Plans.AsNoTracking().ToListAsync();
+        if (current != null)
+        {
+            var plan = plans.SingleOrDefault(x => x.Expert == current.Role);
+            paused = plan?.Paused == true;
+            if (HttpMethods.IsGet(Http.Request.Method))
+                Settings = plan == null ? new AgentSettings { Mission = current.Mission } : AgentSettings.From(plan);
+        }
+        else
+        {
+            busy = await history.Where(x => x.State == DraftState.Scheduled || x.State == DraftState.Running)
+                .Select(x => x.PlanId!.Value).Distinct().ToListAsync();
+        }
+    }
+
+    private async Task Save()
+    {
+        var action = (await Http.Request.ReadFormAsync())["action"].ToString();
+        try
+        {
+            if (current != null && action is "save" or "start" && await Desk.ConfigureAsync(current.Role, Settings, action == "start"))
+            { Nav.NavigateTo(action == "start" ? "/agents?view=history" : "/agents"); return; }
+        }
+        catch (DbUpdateException) { error = "Settings changed. Reload and try again."; return; }
+        error = "Check the mission, schedule and permissions. Reload if settings have changed.";
+    }
+
+    private async Task Command(AgentPlan plan)
+    {
+        var values = await Http.Request.ReadFormAsync();
+        var action = values["action"].ToString();
+        try
+        {
+            if (int.TryParse(values["revision"], out var revision) && await Desk.CommandAsync(plan.Expert, revision, action))
+            { Nav.NavigateTo(action == "run" ? "/agents?view=history" : "/agents"); return; }
+        }
+        catch (DbUpdateConcurrencyException) { }
+        error = "This expert is busy or settings changed. Reload to see the latest status.";
+    }
+}

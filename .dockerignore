@@ -9,3 +9,10 @@ Development-Plans
 tests
 *.log
 node_modules
+
+**/.env
+**/.env.*
+**/keys
+**/*.pfx
+**/*.pem
+uploads

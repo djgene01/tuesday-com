@@ -1,3 +1,4 @@
+using Tuesday.Web;
 using Microsoft.AspNetCore.DataProtection;
 using StackExchange.Redis;
 using Tuesday.Infrastructure.Security;
@@ -26,6 +27,37 @@ using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScoped<AcademyService>();
+builder.Services.AddScoped<ConnectionStore>();
+builder.Services.AddHttpClient<HermesWebhook>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.MaxResponseContentBufferSize = 65536;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
+var singleHost = builder.Configuration.GetValue<bool>("SingleHost:Enabled");
+if (singleHost) SingleHost.Configure(builder.Configuration);
+builder.Services.AddScoped<Tuesday.Infrastructure.Queries.SalesBook>();
+builder.Services.AddScoped<Tuesday.Infrastructure.Queries.MarketingDesk>();
+builder.Services.AddScoped<Tuesday.Infrastructure.Queries.PartnerSpace>();
+builder.Services.AddScoped<Tuesday.Infrastructure.Queries.PartnerAccess>();
+builder.Services.AddScoped<Tuesday.Web.PartnerLibrary>();
+builder.Services.AddScoped<Tuesday.Web.ExpertDesk>();
+builder.Services.AddScoped<ExecutiveDesk>();
+builder.Services.AddScoped<IntegrationDesk>();
+builder.Services.AddHostedService<FollowWorker>();
+builder.Services.AddHttpClient<ChannelGateway>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(55);
+    c.MaxResponseContentBufferSize = 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHostedService<Tuesday.Web.DraftWorker>();
+builder.Services.AddScoped<Tuesday.Infrastructure.Queries.GrowthPortal>();
+builder.Services.AddHttpClient<Tuesday.Web.HermesExperts>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(90);
+    client.MaxResponseContentBufferSize = 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
 builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
@@ -49,15 +81,15 @@ builder.Services.AddRazorComponents()
 
 // The SignalR backplane carries hub messages between replicas; the relay below carries the
 // Blazor-circuit event, which never leaves the process it was raised in.
-builder.Services.AddSignalR()
-    .AddStackExchangeRedis(
+var signalR = builder.Services.AddSignalR();
+if (!singleHost) signalR.AddStackExchangeRedis(
         builder.Configuration["Redis:Configuration"] ?? "127.0.0.1:6379",
         options => options.Configuration.ChannelPrefix = RedisChannel.Literal("tuesday:signalr"));
 builder.Services.AddSingleton<Tuesday.Web.Collaboration.BoardBroadcaster>();
 builder.Services.AddSingleton<Tuesday.Application.Collaboration.IUpdateBroadcaster>(
     provider => provider.GetRequiredService<Tuesday.Web.Collaboration.BoardBroadcaster>());
 builder.Services.AddSingleton<Tuesday.Web.Collaboration.AttachmentLinks>();
-builder.Services.AddHostedService<Tuesday.Web.Collaboration.UpdateBroadcastRelay>();
+if (!singleHost) builder.Services.AddHostedService<Tuesday.Web.Collaboration.UpdateBroadcastRelay>();
 
 // A fixed name matters behind a load balancer: the default name embeds a per-instance
 // discriminator, so a form rendered by one replica is rejected by another even though the
@@ -69,6 +101,20 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("academy", context =>
+        System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+            (context.RequestServices.GetRequiredService<Tuesday.Application.Tenancy.ITenantContext>().UserId,
+             string.Equals(context.Request.RouteValues["action"]?.ToString(), "coach", StringComparison.OrdinalIgnoreCase)),
+            key => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+            {
+                PermitLimit = key.Item2 ? 8 : 90, Window = TimeSpan.FromMinutes(1)
+            }));
+    options.AddFixedWindowLimiter("lead", limiter =>
+    {
+        limiter.PermitLimit = 60;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
     options.AddFixedWindowLimiter("api", limiter =>
     {
         limiter.PermitLimit = 120;
@@ -87,7 +133,8 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.Cookie.Name = "tuesday.auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = singleHost && builder.Configuration.GetValue<bool>("Http:UseHttps", true)
+            ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
 
@@ -179,19 +226,30 @@ builder.Services.AddScoped<TenantContextBootstrapper>();
 // toast raised by the update thread appears in the host the layout renders.
 builder.Services.AddScoped<Tuesday.Web.Components.Ui.ToastService>();
 
-// Traces are exported to the console in P0 so the pipeline is visible without an
-// external collector; the OTLP exporter replaces this in the deployment phase.
-builder.Services.AddOpenTelemetry()
-    .WithTracing(tracing => tracing
-        .AddAspNetCoreInstrumentation()
-        .AddConsoleExporter());
+// Do not export request traces into the managed site's service logs.
+if (!singleHost)
+{
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(tracing => tracing
+            .AddAspNetCoreInstrumentation()
+            .AddConsoleExporter());
+}
 
-builder.Services.AddHealthChecks()
+var checks = builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(DatabaseHealthCheck.Name, tags: ["ready"], timeout: TimeSpan.FromSeconds(2))
-    .AddCheck<RedisHealthCheck>(RedisHealthCheck.Name, tags: ["ready"], timeout: TimeSpan.FromSeconds(2))
     .AddCheck<StorageHealthCheck>(StorageHealthCheck.Name, tags: ["ready"], timeout: TimeSpan.FromSeconds(2));
 
+if (!singleHost) checks.AddCheck<RedisHealthCheck>(RedisHealthCheck.Name, tags: ["ready"], timeout: TimeSpan.FromSeconds(2));
 var app = builder.Build();
+if (singleHost)
+{
+    // Trust the immediate loopback reverse proxy only.
+    app.UseForwardedHeaders(new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1
+    });
+}
 
 if (!app.Environment.IsDevelopment())
 {
@@ -219,6 +277,19 @@ app.UseMiddleware<Tuesday.Web.Security.SecurityHeadersMiddleware>();
 // empty body as "already handled", so it silently produced a 404 with no page at all.
 
 app.UseAuthentication();
+if (singleHost)
+{
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path == "/" && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            context.Response.Redirect(context.User.Identity?.IsAuthenticated == true ? "/workspace" : "/login");
+            return;
+        }
+        await next(context);
+    });
+}
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -776,6 +847,25 @@ app.MapPost("/api/v1/webhooks/{webhookId:guid}/enable", async (
         : Results.NotFound();
 }).RequireRateLimiting("api");
 
+app.MapLeadCapture();
+app.MapAcademy();
+app.MapPartnerFiles();
+app.MapGet("/partners/{partner:guid}/logo", async (Guid partner, HttpContext http, Tuesday.Infrastructure.Queries.PartnerSpace space) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var logo = await space.LogoAsync(partner);
+    return logo == null ? Results.NotFound() : Results.File(logo.Bytes, logo.Mime);
+}).RequireAuthorization().ExcludeFromDescription();
+
+app.MapGet("/marketing/assets/{id:guid}", async (Guid id, HttpContext http, Tuesday.Infrastructure.Queries.MarketingDesk desk) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var image = await desk.ImageAsync(id);
+    return image == null ? Results.NotFound() : Results.File(image.Bytes, image.Mime);
+}).RequireAuthorization().ExcludeFromDescription();
+
 app.MapGet("/attachments/{id:guid}", async (
     Guid id,
     string? t,
@@ -842,9 +932,12 @@ static async Task PrepareDatabaseAsync(WebApplication app)
 
     try
     {
-        await dbContext.Database.ExecuteSqlRawAsync(lockSql).ConfigureAwait(false);
-
-        await dbContext.Database.MigrateAsync().ConfigureAwait(false);
+        if (dbContext.Database.IsSqlite()) await SingleHostDatabase.PrepareAsync(dbContext);
+        else
+        {
+            await dbContext.Database.ExecuteSqlRawAsync(lockSql).ConfigureAwait(false);
+            await dbContext.Database.MigrateAsync().ConfigureAwait(false);
+        }
 
         var seeder = services.GetRequiredService<DevelopmentSeeder>();
 
@@ -862,7 +955,7 @@ static async Task PrepareDatabaseAsync(WebApplication app)
             {
                 await seeder.BootstrapAdminAsync(email, bootstrapPassword).ConfigureAwait(false);
             }
-            else
+            else if (!await dbContext.Users.AnyAsync())
             {
                 app.Logger.LogWarning(
                     "No Bootstrap:AdminEmail/AdminPassword configured. If this installation is "
@@ -879,7 +972,7 @@ static async Task PrepareDatabaseAsync(WebApplication app)
     {
         try
         {
-            await dbContext.Database.ExecuteSqlRawAsync(unlockSql).ConfigureAwait(false);
+            if (!dbContext.Database.IsSqlite()) await dbContext.Database.ExecuteSqlRawAsync(unlockSql).ConfigureAwait(false);
         }
         catch (Exception)
         {

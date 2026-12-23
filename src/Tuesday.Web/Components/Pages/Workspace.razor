@@ -7,6 +7,12 @@
 @using Tuesday.Infrastructure.Identity
 @using Tuesday.Infrastructure.Queries
 @attribute [Authorize(Policy = "capability:ViewWorkspace")]
+@inject GrowthPortal Portal
+@using Microsoft.EntityFrameworkCore
+@inject AcademyService Learning
+@inject HermesExperts Experts
+@inject IHttpContextAccessor Http
+@using Tuesday.Domain.Workspaces
 @inject WorkspaceQueries Queries
 @inject ITenantContext Tenant
 @inject Tuesday.Infrastructure.Tenancy.TenantResolver Resolver
@@ -17,25 +23,49 @@
 @inject Microsoft.Extensions.Options.IOptions<Tuesday.Application.Collaboration.EmailOptions> EmailOptions
 @inject Microsoft.AspNetCore.Components.NavigationManager Nav
 
-<PageTitle>Workspace — Tuesday.com</PageTitle>
-
-<div class="mx-auto max-w-[1200px]">
-    <PageHeader Title="Boards" Eyebrow="@($"Workspace · {Tenant.Role}")">
-        <Subtitle>
-            @_boards.Count board@( _boards.Count == 1 ? "" : "s" ) visible to you.
-            @if (!CanCreate)
+<PageTitle>Marketing &amp; CRM — Tuesday.com</PageTitle>
+<div class="mx-auto max-w-[1200px] portal">
+    <header class="vista">
+        <svg viewBox="0 0 460 210" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+            <circle cx="309" cy="93" r="66" fill="#ffbd81"/>
+            <circle cx="309" cy="93" r="83" fill="none" stroke="#ffdbad" opacity=".45"/>
+            <path d="M0 218 Q105 19 225 106 T460 19 V220Z" fill="#8879ef"/>
+            <path d="M18 220 C210 207 271 8 470 96 V220Z" fill="#c6baff"/>
+            <path d="M65 220 C200 185 310 238 480 74 V220Z" fill="#f68e85"/>
+            @for(var n=0;n<12;n++)
             {
-                <text>Your role is read-only.</text>
+                <path d="M5 223 Q105 39 225 126 T460 39" transform="translate(0 @(n*7))" stroke="white" opacity=".36" fill="none"/>
             }
-        </Subtitle>
-        <Actions>
+            <path fill="#fff" d="M144 21q0 21 19 21-19 0-19 21 0-21-19-21 19 0 19-21M186 52q0 12 12 12-12 0-12 12 0-12-12-12 12 0 12-12"/>
+        </svg>
+        <small>Tuesday &nbsp; / &nbsp; @Tenant.Role</small>
+        <h1>@(Tenant.Role == TenantRole.Guest ? "Partner workspace" : "Marketing & CRM")</h1>
+        <div class="jump">
             @if (CanCreate)
             {
-                <Button Href="#new-board" IconStart="IconName.Plus">New board</Button>
+                <a href="#new-board">＋ New board</a>
+                <a href="/experts">✦ Ask an expert</a>
+                <a href="/crm">Companies</a>
             }
-        </Actions>
-    </PageHeader>
+            @if (Tenant.Role == TenantRole.Admin) { <a href="/executive">Command centre →</a> }
+            @if (CanManageMembers) { <a href="/partners">Partner spaces</a><a href="#partners">Invite</a> }
+            @if (Tenant.Role == TenantRole.Guest) { <a href="/partners">Open partner space →</a> }
+            @if (!CanCreate) { <span>Read-only access · @_boards.Count shared boards</span> }
+        </div>
+    </header>
 
+    @if (showWelcome)
+    {
+        <div class="academy-intro" data-academy>
+            <AntiforgeryToken />
+            <Icon Name="IconName.Academy" Class="h-6 w-6" />
+            <div><strong>Welcome to Tuesday Academy</strong>
+                <span>@Learning.Lessons[0].Summary</span></div>
+            <a href="@Learning.Lessons[0].Url">Start learning →</a>
+            <button type="button" data-dismiss aria-label="Dismiss Academy welcome">×</button>
+            <span role="status"></span>
+        </div>
+    }
     @if (_notice is not null)
     {
         <Alert Kind="AlertKind.Success" Class="mb-4">@_notice</Alert>
@@ -46,55 +76,71 @@
         <Alert Kind="AlertKind.Error" Class="mb-4">@_error</Alert>
     }
 
-    @if (_boards.Count == 0)
-    {
-        <EmptyState Title="No boards yet" IconName="IconName.Board">
-            <ChildContent>
-                @if (CanCreate)
-                {
-                    <text>Boards hold your team's work as rows and columns. Create the first one — it comes with groups, a status column and a table view.</text>
-                }
-                else
-                {
-                    <text>No boards are shared with you yet. Ask a workspace admin to give you access.</text>
-                }
-            </ChildContent>
-            <Actions>
-                @if (CanCreate)
-                {
-                    <Button Href="#new-board" IconStart="IconName.Plus">Create a board</Button>
-                }
-            </Actions>
-        </EmptyState>
-    }
-    else
-    {
-        <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-            @foreach (var board in _boards)
+    <div class="@(CanCreate ? "split" : "")">
+        <section>
+            <h2>Boards <span>@_boards.Count</span></h2>
+            @if (!_boards.Any())
             {
-                <li>
-                    <a class="group flex h-full items-start gap-3 rounded-card border border-line bg-surface p-4 text-ink no-underline shadow-[0_1px_2px_rgb(41_37_36/0.03)] transition hover:border-line-strong hover:shadow-card"
-                       href="@($"/board/{board.Id}")">
-                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-brand-wash text-brand-ink" aria-hidden="true">
-                            <Icon Name="IconName.Board" Class="h-[18px] w-[18px]" />
-                        </span>
-                        <span class="flex min-w-0 flex-1 flex-col gap-2">
-                            <span class="truncate font-display text-md font-semibold text-ink group-hover:text-brand-ink">@board.Name</span>
-                            <span class="flex flex-wrap items-center gap-1.5">
-                                <span class="ui-pill ui-pill-neutral">@board.WorkspaceName</span>
-                                <span class="ui-pill ui-pill-neutral">@board.Type</span>
-                                @if (board.IsGranted)
-                                {
-                                    <span class="ui-pill ui-pill-brand">Granted</span>
-                                }
-                            </span>
-                        </span>
-                        <Icon Name="IconName.ChevronRight" Class="mt-2 h-4 w-4 shrink-0 text-ink-soft opacity-0 transition group-hover:opacity-100" />
-                    </a>
-                </li>
+                <div class="sheet">
+                    <strong>No boards yet</strong>
+                    <p>@(CanCreate ? "Choose a sales pipeline or campaign template below to get started." : "Ask your admin to share a board.")</p>
+                </div>
             }
-        </ul>
-    }
+            @foreach (var board in _boards.OrderByDescending(b => _stages.Any(g => g.BoardId == b.Id && g.Count > 0)))
+            {
+                var stages = _stages.Where(g => g.BoardId == board.Id).ToList();
+                var total = stages.Sum(g => g.Count);
+                <a class="sheet project" href="@($"/board/{board.Id}")">
+                    <div class="rowhead">
+                        <div class="symbol"><Icon Name="IconName.Board" Class="h-5 w-5" /></div>
+                        <div><strong>@board.Name</strong><p>@board.WorkspaceName · @(board.IsGranted ? "Granted" : board.Type.ToString())</p></div>
+                        <b>@total @(total == 1 ? "item" : "items") ↗</b>
+                    </div>
+                    @if (stages.Count > 0)
+                    {
+                        <div class="distribution" aria-hidden="true">
+                            @foreach (var g in stages)
+                            {
+                                <i style="flex:@(total == 0 ? 1 : g.Count);opacity:@(total == 0 ? "0.25" : "1")"></i>
+                            }
+                        </div>
+                        <div class="legend">
+                            @foreach (var g in stages)
+                            {
+                                <span><i></i>@g.Title <b>@g.Count</b></span>
+                            }
+                        </div>
+                    }
+                </a>
+            }
+        </section>
+        @if (CanCreate)
+        {
+            <aside id="experts">
+                <h2>Quick draft <span>Hermes</span></h2>
+                <div class="sheet">
+                    <EditForm Model="Ask" FormName="ask" method="post" OnValidSubmit="AskAsync">
+                        <InputRadioGroup @bind-Value="Ask.Role">
+                            @foreach (var name in HermesExperts.ConversationRoles)
+                            {
+                                <label class="expert"><InputRadio Value="@name" /><span>@name</span></label>
+                            }
+                        </InputRadioGroup>
+                        <Field Label="Board context">
+                            <InputSelect class="ui-select" @bind-Value="Ask.Board">
+                                <option value="@Guid.Empty">Brief only</option>
+                                @foreach (var b in _boards) { <option value="@b.Id">@b.Name</option> }
+                            </InputSelect>
+                        </Field>
+                        <InputTextArea class="ui-input" aria-label="Brief" @bind-Value="Ask.Brief" maxlength="2000" required placeholder="What would you like to achieve?" />
+                        <p>@(Experts.Ready ? "Sends your brief and up to 30 group names and counts to Hermes. Review before sharing." : "An admin needs to connect Hermes for this company.")</p>
+                        <button class="draft" disabled="@(!Experts.Ready)">✦ Generate draft</button>
+                    </EditForm>
+                    @if (_draft != null) { <div class="answer" role="status">@_draft</div> }
+                </div>
+            </aside>
+        }
+    </div>
 
     @if (CanCreate || CanManageMembers)
     {
@@ -103,10 +149,20 @@
             {
                 <section id="new-board" class="ui-card scroll-mt-20 p-5" aria-labelledby="new-board-title">
                     <h2 id="new-board-title" class="ui-card-title">New board</h2>
-                    <p class="mt-0.5 text-sm text-ink-soft">Starts with Backlog, In progress and Done groups.</p>
+                    <p class="mt-0.5 text-sm text-ink-soft">Choose a starting point for your team.</p>
                     <EditForm Model="NewBoard" FormName="create-board" method="post" OnValidSubmit="CreateBoardAsync" class="mt-4">
                         <DataAnnotationsValidator />
                         <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+                            <Field Label="Template">
+                                <InputSelect class="ui-select" @bind-Value="NewBoard.Template">
+                                    <option value="Campaigns">Campaigns</option><option value="Sales pipeline">Sales pipeline</option><option value="General">General</option>
+                                </InputSelect>
+                            </Field>
+                            <Field Label="Access">
+                                <InputSelect class="ui-select" @bind-Value="NewBoard.Type">
+                                    <option value="Main">Team</option><option value="Private">Private</option><option value="Shareable">Shareable</option>
+                                </InputSelect>
+                            </Field>
                             <Field Label="Name">
                                 <InputText @bind-Value="NewBoard.Name" required class="ui-input" placeholder="e.g. Q3 launch" />
                                 <ValidationMessage For="() => NewBoard.Name" />
@@ -128,9 +184,9 @@
 
             @if (CanManageMembers)
             {
-                <section class="ui-card p-5" aria-labelledby="invite-title">
+                <section id="partners" class="ui-card p-5" aria-labelledby="invite-title">
                     <h2 id="invite-title" class="ui-card-title">Invite someone</h2>
-                    <p class="mt-0.5 text-sm text-ink-soft">They get a one-time link to set a password.</p>
+                    <p class="mt-0.5 text-sm text-ink-soft">Invite partners as Guests. Viewers can see team boards.</p>
                     <EditForm Model="Invite" FormName="invite" method="post" OnValidSubmit="InviteAsync" class="mt-4">
                         <DataAnnotationsValidator />
                         <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
@@ -149,6 +205,27 @@
                         </div>
                         <Button Type="submit" Variant="ButtonVariant.Secondary" Class="mt-4" IconStart="IconName.Users">Send invite</Button>
                     </EditForm>
+                    <hr />
+                    <h2 class="ui-card-title">Partner access</h2>
+                    <p>Use an invited guest’s email to give or remove read access to a shareable board.</p>
+                    @foreach (var grant in _grants)
+                    {
+                        <div class="grant"><b>@grant.Board</b> · @grant.Email</div>
+                    }
+                    <EditForm Model="Access" FormName="partner" method="post" OnValidSubmit="AccessAsync">
+                        <InputText class="ui-input" aria-label="Guest email" type="email" required placeholder="Guest email" @bind-Value="Access.Email" />
+                        <InputSelect class="ui-select" aria-label="Shareable board" @bind-Value="Access.Board">
+                            <option value="@Guid.Empty">Select shareable board</option>
+                            @foreach (var b in _boards.Where(b => b.Type == BoardType.Shareable))
+                            {
+                                <option value="@b.Id">@b.Name</option>
+                            }
+                        </InputSelect>
+                        <InputSelect class="ui-select" aria-label="Permission" @bind-Value="Access.Action">
+                            <option value="Grant view">Grant view</option><option value="Revoke view">Revoke view</option>
+                        </InputSelect>
+                        <Button Type="submit" Class="mt-4">Update access</Button>
+                    </EditForm>
                 </section>
             }
         </div>
@@ -159,6 +236,59 @@
     private IReadOnlyList<BoardCard> _boards = [];
     private IReadOnlyList<WorkspaceChoice> _workspaces = [];
     private string? _notice;
+    private string? _draft;
+    private List<GuestAccess> _grants = [];
+    private List<Stage> _stages = [];
+
+    [SupplyParameterFromForm(FormName = "ask")]
+    private ExpertInput Ask { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "partner")]
+    private PartnerInput Access { get; set; } = new();
+
+    public sealed class PartnerInput
+    {
+        public string Email { get; set; } = "";
+        public Guid Board { get; set; }
+        public string Action { get; set; } = "Grant view";
+    }
+
+    public sealed class ExpertInput
+    {
+        public string Role { get; set; } = "Campaign strategist";
+        public Guid Board { get; set; }
+        public string Brief { get; set; } = "";
+    }
+
+    private async Task AccessAsync()
+    {
+        if (!CanManageMembers || string.IsNullOrWhiteSpace(Access.Email) || Access.Action is not ("Grant view" or "Revoke view")) return;
+        var guest = await Users.FindByEmailAsync(Access.Email.Trim());
+        if (guest != null && await Portal.SetAccessAsync(guest.Id, Access.Board, Access.Action == "Grant view"))
+        {
+            _grants = await Portal.GuestViewsAsync();
+            _notice = $"Partner access updated for {Access.Email}.";
+        }
+        else
+            _error = "No change. Check the guest email, shareable board and current access.";
+    }
+
+    private async Task AskAsync()
+    {
+        if (!CanCreate || !Experts.Ready || (Ask.Board != Guid.Empty && !_boards.Any(b => b.Id == Ask.Board)))
+        {
+            _error = "Expert or board unavailable.";
+            return;
+        }
+        try
+        {
+            _draft = await Experts.DraftAsync(Ask.Role, Ask.Brief, _stages.Where(g => g.BoardId == Ask.Board),
+                Http.HttpContext?.RequestAborted ?? default);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            _error = "No draft returned. Check the brief and Hermes connection.";
+        }
+    }
     private string? _error;
 
     [SupplyParameterFromForm(FormName = "create-board")]
@@ -171,6 +301,7 @@
 
     private bool CanManageMembers => Tenant.Role is { } role && PermissionSnapshot.For(role).Can(Capability.ManageMembers);
 
+    private bool showWelcome;
     protected override async Task OnInitializedAsync()
     {
         if (Tenant.UserId is not { } userId || Tenant.Role is not { } role || Tenant.TenantId is not { } tenantId)
@@ -178,8 +309,11 @@
             return;
         }
 
+        showWelcome = Learning.Lessons.Length > 0 && !await Learning.Mine.AnyAsync();
         _boards = await Queries.GetVisibleBoardsAsync(userId, role);
-        _workspaces = await Queries.GetWorkspaceChoicesAsync();
+        _stages = await Portal.StagesAsync();
+        if (CanManageMembers) _grants = await Portal.GuestViewsAsync();
+        if (CanCreate) _workspaces = await Queries.GetWorkspaceChoicesAsync();
     }
 
     private async Task CreateBoardAsync()
@@ -203,17 +337,31 @@
             tenantId,
             NewBoard.WorkspaceId,
             NewBoard.Name,
-            Tuesday.Domain.Workspaces.BoardType.Main,
+            NewBoard.Type,
             userId);
 
         Db.Boards.Add(board);
 
         // A board with no groups, columns or view renders "no items yet" and cannot accept work —
         // which is what a fresh Production install hit. Give every new board a usable skeleton.
-        Db.ItemGroups.AddRange(
-            Tuesday.Domain.Boards.ItemGroup.Create(tenantId, board.Id, "Backlog", "slate", 0),
-            Tuesday.Domain.Boards.ItemGroup.Create(tenantId, board.Id, "In progress", "amber", 1),
-            Tuesday.Domain.Boards.ItemGroup.Create(tenantId, board.Id, "Done", "teal", 2));
+        string[] titles = NewBoard.Template switch
+        {
+            "Sales pipeline" => ["Lead", "Qualified", "Proposal", "Won", "Lost"],
+            "Campaigns" => ["Brief", "Production", "Review", "Live"],
+            _ => ["Backlog", "In progress", "Done"]
+        };
+        string[] colours = ["slate", "amber", "teal", "green", "red"];
+        for (var i = 0; i < titles.Length; i++)
+            Db.ItemGroups.Add(Tuesday.Domain.Boards.ItemGroup.Create(tenantId, board.Id, titles[i], colours[i], i));
+
+        if (NewBoard.Template is "Sales pipeline" or "Campaigns")
+        {
+            var sales = NewBoard.Template == "Sales pipeline";
+            Db.BoardColumns.Add(Tuesday.Domain.Boards.BoardColumn.Create(tenantId, board.Id,
+                sales ? "contact" : "channel", sales ? "Contact" : "Channel", Tuesday.Domain.Boards.ColumnType.Text, 4));
+            Db.BoardColumns.Add(Tuesday.Domain.Boards.BoardColumn.Create(tenantId, board.Id,
+                sales ? "value" : "budget", sales ? "Deal value" : "Budget", Tuesday.Domain.Boards.ColumnType.Number, 5));
+        }
 
         Db.BoardColumns.AddRange(
             Tuesday.Domain.Boards.BoardColumn.Create(tenantId, board.Id, "status", "Status",
@@ -240,6 +388,7 @@
         if (Tenant.Role is { } role)
         {
             _boards = await Queries.GetVisibleBoardsAsync(userId, role);
+            _stages = await Portal.StagesAsync();
         }
     }
 
@@ -254,35 +403,37 @@
             return;
         }
 
+        if (Invite.Role is not (TenantRole.Member or TenantRole.Viewer or TenantRole.Guest))
+        {
+            _error = "Choose an invitation role.";
+            return;
+        }
         var email = Invite.Email.Trim().ToLowerInvariant();
         var user = await Users.FindByEmailAsync(email);
 
-        if (user is null)
+        if (user is not null)
         {
-            user = new ApplicationUser
-            {
-                UserName = email,
-                Email = email,
-                EmailConfirmed = true,
-                DisplayName = email.Split('@')[0]
-            };
-
-            // A password nobody knows, replaced when the invitation is accepted. The account is
-            // created now so the membership and the audit trail point at a real user id.
-            var placeholder = Guid.NewGuid().ToString("N") + "!Aa1";
-            var created = await Users.CreateAsync(user, placeholder);
-            if (!created.Succeeded)
-            {
-                _error = string.Join("; ", created.Errors.Select(error => error.Description));
-                return;
-            }
+            _notice = await Resolver.HasMembershipAsync(tenantId, user.Id)
+                ? $"{email} is already in this tenant."
+                : "This email is unavailable. Invite a new account for this workspace.";
+            return;
         }
 
-        var existing = await Resolver.HasMembershipAsync(tenantId, user.Id);
-
-        if (existing)
+        user = new ApplicationUser
         {
-            _notice = $"{email} is already in this tenant.";
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            DisplayName = email.Split('@')[0]
+        };
+
+        // A password nobody knows, replaced when the invitation is accepted. The account is
+        // created now so the membership and the audit trail point at a real user id.
+        var placeholder = Guid.NewGuid().ToString("N") + "!Aa1";
+        var created = await Users.CreateAsync(user, placeholder);
+        if (!created.Succeeded)
+        {
+            _error = string.Join("; ", created.Errors.Select(error => error.Description));
             return;
         }
 
@@ -318,6 +469,9 @@
         [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(200)]
         public string Name { get; set; } = string.Empty;
 
+        public string Template { get; set; } = "Campaigns";
+        [System.ComponentModel.DataAnnotations.EnumDataType(typeof(BoardType))]
+        public BoardType Type { get; set; }
         public Guid WorkspaceId { get; set; }
     }
 
@@ -326,6 +480,6 @@
         [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress]
         public string Email { get; set; } = string.Empty;
 
-        public TenantRole Role { get; set; } = TenantRole.Viewer;
+        public TenantRole Role { get; set; } = TenantRole.Guest;
     }
 }

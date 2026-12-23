@@ -1,0 +1,277 @@
+﻿@page "/sales"
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject TuesdayDbContext Db
+@inject SalesBook Book
+@inject NavigationManager Nav
+
+<PageTitle>Sales · Tuesday</PageTitle>
+<div class="sales">
+    <div class="heading">
+        <div><small>SALES / ZAR</small><h1>@Title</h1></div>
+        <div class="buttons">
+            <a class="coach" href="/experts?role=Sales%20coach&pipeline=true"><Icon Name="IconName.Sparkle" /> Sales coach</a>
+            <a class="primary" href="/sales?view=new">＋ New deal</a>
+        </div>
+    </div>
+    <nav>
+        @foreach (var tab in tabs)
+        {
+            <a class="@(Active == tab.Key ? "active" : "")" href="/sales?view=@tab.Key">@tab.Value
+                @if (tab.Key == "tasks" && Due > 0) { <b>@Due</b> }
+            </a>
+        }
+    </nav>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (View == "new" || Id != null)
+    {
+        @if (Id == null || current != null)
+        {
+            <div class="details">
+                <article>
+                    <h2>@(current?.Name ?? "Deal details")</h2>
+                    @if (current is { Open: true, ContactId: not null })
+                    {
+                        <a href="@($"/integrations?view=compose&via=Gmail&deal={current.Id}")">Prepare follow-up →</a>
+                    }
+                    @if (companies.Count == 0) { <a href="/crm">Create a company first →</a> }
+                    else
+                    {
+                        <EditForm Model="Form" FormName="deal" method="post" OnValidSubmit="Save">
+                            <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                            <label>Deal name<InputText required maxlength="160" @bind-Value="Form.Name" /></label>
+                            <div class="pair">
+                                @if (current == null)
+                                {
+                                    <label>Company<InputSelect id="deal-company" @bind-Value="Form.Company">
+                                        <option value="@Guid.Empty">Select company</option>
+                                        @foreach (var c in companies.Values) { <option value="@c.Id">@c.Name</option> }
+                                    </InputSelect></label>
+                                }
+                                else { <label>Company<a href="/crm?company=@current.CompanyId">@companies[current.CompanyId].Name ↗</a></label> }
+                                <label>Contact<InputSelect id="deal-contact" @bind-Value="Form.Contact">
+                                    <option value="">Unassigned</option>
+                                    @foreach (var c in contacts.Values)
+                                    {
+                                        <option value="@c.Id" data-company="@c.CompanyId" hidden="@(c.CompanyId != Form.Company)">@c.Name</option>
+                                    }
+                                </InputSelect></label>
+                                <label>Value (ZAR)<InputNumber required min="0" placeholder="0.00" step="0.01" @bind-Value="Form.Value" /></label>
+                                <label>Stage<InputSelect @bind-Value="Form.Stage">
+                                    @foreach (var stage in Enum.GetValues<SalesStage>()) { <option value="@stage">@stage · @Deal.Probability(stage)%</option> }
+                                </InputSelect></label>
+                                <label>Expected close<InputDate required @bind-Value="Form.Close" /></label>
+                                <label>Follow-up date<InputDate @bind-Value="Form.Follow" /></label>
+                            </div>
+                            <details class="attribution" open="@(Form.Campaign != null || Form.Partner != null || Form.DirectCost != null)">
+                                <summary>Campaign, referral &amp; costs</summary>
+                                <div class="pair">
+                                    <label>Source campaign<InputSelect @bind-Value="Form.Campaign">
+                                        <option value="">Unattributed</option>
+                                        @foreach (var c in campaigns) { <option value="@c.Key">@c.Value</option> }
+                                    </InputSelect></label>
+                                    <label>Referring partner<InputSelect @bind-Value="Form.Partner">
+                                        <option value="">No referral</option>
+                                        @foreach (var partner in partners) { <option value="@partner.Key">@partner.Value</option> }
+                                    </InputSelect></label>
+                                </div>
+                                <label>Direct cost (ZAR)<InputNumber min="0" step="0.01" @bind-Value="Form.DirectCost" placeholder="Unknown" /></label>
+                                <p>Exclude campaign spend. Enter zero for no direct costs. Leave blank if unknown.</p>
+                            </details>
+                            <label>Next step<InputTextArea rows="3" maxlength="400" @bind-Value="Form.Step" /></label>
+                            <p>Set a reminder date for the follow-up list. Clear the date when complete.</p>
+                            <div class="buttons"><button class="primary" type="submit">Save deal</button><a href="/sales">Cancel</a></div>
+                        </EditForm>
+                    }
+                </article>
+                <article>
+                    <h2>Activity</h2>
+                    @if (current?.ContactId is Guid person && contacts.TryGetValue(person, out var who))
+                    { <a href="/crm?company=@current.CompanyId&person=@person#history">@who.Name · Contact history ↗</a> }
+                    @if (events.Count == 0) { <p>Stage changes and updates will appear here.</p> }
+                    @foreach (var item in events)
+                    {
+                        <div class="event"><small>@item.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy · HH:mm") SAST</small><div>@item.Summary</div></div>
+                    }
+                </article>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="kpis">
+            <article><div><Icon Name="IconName.Board" /> Open pipeline</div><strong>@Money(open.Sum(d => d.Value))</strong><p>@open.Count active deals</p></article>
+            <article><div><Icon Name="IconName.Chart" /> Weighted forecast</div><strong>@Money(open.Sum(d => d.Forecast))</strong><p>Based on stage probability</p></article>
+            <article><div><Icon Name="IconName.Check" /> Won this month</div><strong>@Money(wins.Sum(d => d.Value))</strong><p>@wins.Count wins · @today.ToString("MMMM yyyy")</p></article>
+            <article><div><Icon Name="IconName.Clock" /> Follow-ups due</div><strong>@Due</strong><p>@open.Count(d => d.FollowUp < today) overdue · @open.Count(d => d.FollowUp == today) today</p></article>
+        </div>
+        @if (Active == "pipeline")
+        {
+            <div id="sales-move" hidden>
+                <EditForm Model="Move" FormName="move" method="post" OnValidSubmit="MoveCard">
+                    <input name="Move.Id" type="hidden" /><input name="Move.Revision" type="hidden" /><input name="Move.Stage" type="hidden" />
+                </EditForm>
+            </div>
+            <div class="lanes">
+                @foreach (var stage in stages)
+                {
+                    var group = open.Where(d => d.Stage == stage).ToList();
+                    <section class="@stage" data-stage="@stage">
+                        <div class="lanehead"><i></i>@stage <b>@group.Count</b><a aria-label="Add to @stage" href="/sales?view=new&stage=@stage">＋</a></div>
+                        <div class="subtotal">@Money(group.Sum(d => d.Value)) <span>@Deal.Probability(stage)%</span></div>
+                        @foreach (var d in group)
+                        {
+                            var org = companies[d.CompanyId].Name;
+                            <a class="deal" draggable="true" data-deal="@d.Id" data-rev="@d.Revision" href="/sales?id=@d.Id">
+                                <div class="brand"><em class="tone@(Tone(org))">@Initials(org)</em>@org</div>
+                                <strong>@d.Name</strong>
+                                <div class="amount">@Money(d.Value)</div>
+                                <div class="foot"><span><Icon Name="IconName.Calendar" /> @d.CloseDate.ToString("dd MMM")</span>
+                                    @if (d.FollowUp is DateOnly date)
+                                    { <span class="@Urgency(date)">@When(date)</span> }
+                                </div>
+                            </a>
+                        }
+                        @if (group.Count == 0) { <a class="empty" href="/sales?view=new&stage=@stage">＋ Add deal</a> }
+                    </section>
+                }
+            </div>
+            <p>Dates show expected close. Badges show follow-ups. Drag between stages or open a deal to change its stage, mark it won or record a loss.</p>
+        }
+        else if (Active == "forecast")
+        {
+            var months = Enumerable.Range(0, 6).Select(i => month.AddMonths(i)).ToArray();
+            var peak = Math.Max(1m, months.Max(m => MonthDeals(m).Sum(d => d.Value)));
+            <div class="charts">
+                <article>
+                    <h2>Expected revenue</h2>
+                    <p>Open opportunities by expected close month · ZAR</p>
+                    <div class="bars">
+                        @foreach (var m in months)
+                        {
+                            var bucket = MonthDeals(m);
+                            var gross = bucket.Sum(d => d.Value);
+                            var net = bucket.Sum(d => d.Forecast);
+                            <div title="@Money(gross) open · @Money(net) weighted">
+                                <small>@Short(net)</small>
+                                <div class="bar" style="height:@Pct(gross,peak)"><div style="height:@Pct(net,gross)"></div></div>
+                                <b>@m.ToString("MMM")</b>
+                            </div>
+                        }
+                    </div>
+                    <div class="key"><i></i>Weighted <i></i>Open value</div>
+                </article>
+                <article>
+                    <h2>Pipeline mix</h2>
+                    <p>Share of open value by stage</p>
+                    @foreach (var stage in stages)
+                    {
+                        var sum = open.Where(d => d.Stage == stage).Sum(d => d.Value);
+                        <div class="mix @stage"><div>@stage <b>@Money(sum)</b></div>
+                            <div class="track"><div style="width:@Pct(sum,open.Sum(d => d.Value))"></div></div>
+                        </div>
+                    }
+                </article>
+            </div>
+            <h2>Largest open deals</h2>
+            @Rows(open.OrderByDescending(x => x.Value).Take(5), true)
+        }
+        else
+        {
+            var tasks = Active == "tasks";
+            <h2>@(tasks ? "Upcoming and overdue" : "Won and lost deals")</h2>
+            @Rows(tasks ? open.Where(d => d.FollowUp.HasValue).OrderBy(d => d.FollowUp) : deals.Where(d => !d.Open).OrderByDescending(d => d.Closed), false)
+        }
+    }
+</div>
+
+@code {
+    private RenderFragment Rows(IEnumerable<Deal> list, bool forecast) => @<div class="rows">
+        @if (!list.Any()) { <p>No deals in this view.</p> }
+        @foreach (var d in list)
+        {
+            <a href="/sales?id=@d.Id">
+                <div><strong>@d.Name</strong><p>@companies[d.CompanyId].Name</p></div>
+                <div>@(forecast ? $"{d.Stage} · {Deal.Probability(d.Stage)}%" : d.Open ? d.NextStep : d.Stage.ToString())</div>
+                <b>@Money(d.Value)</b>
+                @if (forecast) { <span>@Money(d.Forecast) weighted</span> }
+                else if (d.Open && d.FollowUp is DateOnly date) { <span class="@Urgency(date)">@When(date) · @date.ToString("dd MMM")</span> }
+                else { <span>@d.Closed?.ToString("dd MMM yyyy")</span> }
+            </a>
+        }
+    </div>;
+
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Company { get; set; }
+    [SupplyParameterFromQuery] public string? Stage { get; set; }
+    [SupplyParameterFromForm(FormName = "deal")] private DealInput Form { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "move")] private DealInput Move { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private static readonly Dictionary<string,string> tabs = new() { ["pipeline"]="Pipeline", ["forecast"]="Forecast", ["tasks"]="Follow-ups", ["closed"]="Closed" };
+    private string Active => View != null && tabs.ContainsKey(View) ? View : "pipeline";
+    private string Title => Id != null ? "Deal overview" : View == "new" ? "New deal" : Active switch
+        { "pipeline" => "Sales pipeline", "forecast" => "Revenue forecast", _ => tabs[Active] };
+    private static readonly SalesStage[] stages = [SalesStage.Discovery, SalesStage.Qualified, SalesStage.Proposal, SalesStage.Negotiation];
+    private readonly DateOnly today = SalesBook.Today;
+    private DateOnly month => new(today.Year,today.Month,1);
+    private List<Deal> deals = [], open = [], wins = [];
+    private Dictionary<Guid, Company> companies = [];
+    private Dictionary<Guid,string> campaigns = [], partners = [];
+    private Dictionary<Guid, Contact> contacts = [];
+    private List<DealEvent> events = [];
+    private Deal? current;
+    private string? error;
+    private int Due { get; set; }
+    private IEnumerable<Deal> MonthDeals(DateOnly m) => open.Where(d => d.CloseDate >= m && d.CloseDate < m.AddMonths(1));
+    private static string Pct(decimal n, decimal max) => max == 0 ? "0%" : (100*n/max).ToString("0.##",CultureInfo.InvariantCulture)+"%";
+    private static string Money(decimal n) => "R" + n.ToString(n == decimal.Truncate(n) ? "N0" : "N2",CultureInfo.InvariantCulture);
+    private static string Short(decimal n) => n >= 1000000 ? FormattableString.Invariant($"R{n/1000000:0.#}m") : n >= 1000 ? FormattableString.Invariant($"R{n/1000:0.#}k") : Money(n);
+    private static string Initials(string name) => string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w=>char.ToUpperInvariant(w[0])));
+    private static int Tone(string name) => name.Sum(c => (int)c) % 6;
+    private string Urgency(DateOnly d) => d < today ? "late" : d == today ? "today" : "soon";
+    private string When(DateOnly d) => d < today ? "Overdue" : d == today ? "Today" : d == today.AddDays(1) ? "Tomorrow" : $"In {d.DayNumber-today.DayNumber}d";
+
+    protected override async Task OnInitializedAsync()
+    {
+        companies = await Db.Set<Company>().OrderBy(x => x.Name).ToDictionaryAsync(x => x.Id);
+        deals = await Db.Set<Deal>().AsNoTracking().Where(d => Id == null || d.Id == Id).OrderBy(d => d.CloseDate).ToListAsync();
+        open = deals.Where(d => d.Open).ToList();
+        Due = Id == null ? open.Count(d => d.FollowUp <= today) :
+            await Db.Set<Deal>().CountAsync(d => d.Stage != SalesStage.Won && d.Stage != SalesStage.Lost && d.FollowUp <= today);
+        wins = deals.Where(d => d.Stage == SalesStage.Won && d.Closed >= month && d.Closed < month.AddMonths(1)).ToList();
+        if (Id != null || View == "new")
+        {
+            campaigns = await Db.Set<Campaign>().OrderByDescending(x => x.Start).ToDictionaryAsync(x => x.Id, x => x.Name);
+            partners = await Db.Set<PartnerCompany>().OrderBy(x => x.Name).ToDictionaryAsync(x => x.Id, x => x.Name);
+            contacts = await Db.Set<Contact>().OrderBy(x => x.Name).ToDictionaryAsync(x => x.Id);
+            current = Id == null ? null : deals.FirstOrDefault();
+            if (Id != null && current == null) { error = "Deal unavailable."; return; }
+            events = await Db.Set<DealEvent>().Where(e => e.DealId == Id).OrderByDescending(x => x.Created).ToListAsync();
+            if (HttpMethods.IsGet(Http.Request.Method))
+                Form = current is Deal d ? new DealInput { Name=d.Name, Company=d.CompanyId, Contact=d.ContactId, Stage=d.Stage,
+                    Campaign=d.CampaignId, Partner=d.PartnerId, DirectCost=d.DirectCost, Value=d.Value, Close=d.CloseDate, Follow=d.FollowUp, Step=d.NextStep, Revision=d.Revision }
+                    : new DealInput { Close=today.AddDays(30), Company=Company ?? Guid.Empty,
+                        Stage=Enum.TryParse<SalesStage>(Stage, out var stage) && Enum.IsDefined(stage) ? stage : SalesStage.Discovery };
+            if (current != null) Form.Company = current.CompanyId;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (Id != null && current == null) return;
+        Form.Id = Id ?? Guid.Empty;
+        error = await Book.SaveAsync(Form, false);
+        if (error == null) Nav.NavigateTo("/sales");
+    }
+
+    private async Task MoveCard()
+    {
+        error = await Book.SaveAsync(Move, true);
+        if (error == null) Nav.NavigateTo("/sales");
+    }
+}

@@ -1,0 +1,28 @@
+﻿# Executive command centre
+
+Phase 9 adds `/executive`. Apply the ExecutiveCentre migration through the existing deployment process. It creates private report settings and briefing history and adds three nullable deal fields. Existing deals remain unattributed until someone updates them.
+
+## Access and daily use
+
+Tenant administrators can open **Command centre** from the navigation sidebar, Workspace or the mobile account menu. Each admin has their own layout, target, notifications, briefing history and schedule. Team members can update deal attribution in Sales. Dashboard access does not extend to members, viewers or partner guests.
+
+1. Open **Sales** and edit a deal. In **Campaign, referral & costs**, choose one source campaign and one referring partner if applicable. These tags do not share a deal or grant partner access. Enter direct delivery costs excluding advertising spend. Zero is a known cost, while an empty field means unknown.
+2. Open **Command centre** and choose 30, 90 or 365 days. **Customise** sets the default rolling window and optional personal won-revenue target for that window. Select and reorder the eight available widgets, then save. Changing the window from the dashboard temporarily hides a target set for a different window.
+3. **Review all** brings together outbound requests, creative work awaiting internal review, and the current admin’s AI drafts. The page lists up to 20 per category per page. Open the original workspace to act on a request. Reviews assigned to partners remain in their own workflow. Notifications show the eight newest unread items and link to the full inbox. Mark all read applies to the user's entire tenant inbox.
+4. **Generate briefing** runs the Executive Assistant on demand. Use **Customise** to opt in to a daily briefing in South African time. Clear the time to stop it. Reset restores the default layout and clears the schedule and target. Daily results appear in notifications and the dashboard. History shows the latest 15 for the selected window. Older entries remain in the database.
+
+## Reading the numbers
+
+- Won revenue and win rate use the current deal stage and recorded close date over the trailing window, including today. The change compares the previous equal-length window. A missing baseline or a period with no closed deals shows a dash. This represents booked deals, not collected cash. Reopening a deal changes the historical totals.
+- The forecast covers open deals due today through the end of the next window, using 10% discovery, 30% qualified, 60% proposal and 80% negotiation. The chart divides each window into five date buckets. Expand it for exact figures. Overdue open closes appear in business health and are excluded from the forecast.
+- Campaigns overlap the trailing window. Their CTR, cost per lead, spend and linked revenue use lifetime totals, because Marketing stores cumulative counters. ROI equals (won revenue minus direct costs minus marketing spend) divided by marketing spend. Portfolio ROI uses totals across the selected campaigns. A campaign without linked wins contributes spend but no revenue to the portfolio. ROI is unavailable if total spend is zero, there are no attributed wins or any linked win lacks direct costs.
+- Partner wins and losses use the trailing window. Open referral value and shared campaign counts are current totals. Sharing a campaign does not attribute revenue. A sale can appear in both partner and campaign views and must not be added again to sales totals.
+- Business health flags overdue follow-ups, missed close dates, overspent campaigns and uncertain or unconfirmed external sends older than five minutes. No flags means none of these conditions were detected. It does not guarantee that all records are complete.
+
+## Management briefings
+
+Use the [dedicated Hermes profile](phase-3.md). Tuesday calculates and stores the financial summary with its source figures. Only qualitative business conditions such as whether the target was reached or a follow-up is overdue are sent to Hermes. Hiding a widget changes presentation only. Numeric and currency checks reject suspect model responses. Recommendations are suggestions for review and can still be wrong. No briefing triggers an external message or changes a business record.
+
+The existing 30-second worker checks configured tenants and rechecks admin membership before scheduled generation. It claims a due occurrence by advancing the next run using optimistic concurrency. Missed days coalesce. An interruption after claiming can skip a briefing. Use the manual button to retry. A role downgrade disables the schedule on the next due check.
+
+Run `./scripts/test-portal.ps1` for the automated suite. The browser pilot uses temporary PostgreSQL and Redis, synthetic records and a local Hermes gateway with toolsets disabled.

@@ -14,7 +14,7 @@
 
 <div class="mx-auto max-w-[820px]">
     <PageHeader Title="Notifications" Eyebrow="Your account">
-        <Subtitle>Mentions and replies on items you follow.</Subtitle>
+        <Subtitle>Creative reviews, assignments, mentions and replies.</Subtitle>
         <Actions>
             @if (_rows is { Count: > 0 } && _rows.Any(row => !row.IsRead))
             {
@@ -30,7 +30,7 @@
     else if (_rows.Count == 0)
     {
         <EmptyState Title="You're all caught up" IconName="IconName.Inbox">
-            Nothing yet. Mentions and replies on items you follow appear here.
+            New review requests, assignments, mentions and replies will appear here.
         </EmptyState>
     }
     else

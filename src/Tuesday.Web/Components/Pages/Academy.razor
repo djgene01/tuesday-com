@@ -1,0 +1,221 @@
+﻿@page "/academy"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Application.Tenancy
+@using Tuesday.Domain.Tenancy
+@using Tuesday.Infrastructure.Persistence
+@using System.Globalization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject AcademyService School
+@inject ITenantContext Tenant
+@inject HermesExperts Hermes
+
+<PageTitle>@(lesson?.Title ?? "Learning centre") · Tuesday Academy</PageTitle>
+<div class="academy" data-academy data-lesson="@lesson?.Id" data-enhance-nav="false">
+    <AntiforgeryToken />
+    <header class="ac-head">
+        <div>
+            @if (lesson is null)
+            {
+                <small>Learning centre &nbsp; / &nbsp; @Tenant.Role</small>
+                <h1>Tuesday Academy</h1>
+            }
+            else
+            {
+                <a href="/academy">← Tuesday Academy</a>
+                <h1>@lesson.Title</h1>
+            }
+        </div>
+        <div class="ac-progress">
+            <div><strong>My progress</strong><span id="ac-count">@count of @lessons.Length complete</span></div>
+            <progress max="@lessons.Length" value="@count" aria-label="Lessons completed"></progress>
+        </div>
+    </header>
+    @if (lesson is null && Lesson != null)
+    {
+        <p role="status">That lesson is unavailable with your current access. Choose a lesson below.</p>
+    }
+    @if (lesson is null && featured != null)
+    {
+        <section class="ac-hero">
+            <div>
+                <small>@(count == lessons.Length ? "Learning path complete" : count == 0 ? "Start here" : "Up next") &nbsp; · &nbsp; @featured.Duration</small>
+                <h2>@featured.Title</h2>
+                <p>@featured.Summary</p>
+                <a href="@featured.Url" class="ac-button">
+                    @(Done(featured) ? "Revisit lesson" : featured.Id == "welcome" ? Resume > 0 ? $"Resume at {Stamp(Resume)}" : "Watch training" : "Start lesson") &nbsp; →
+                </a>
+            </div>
+            <svg viewBox="0 0 500 290" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+                <circle cx="325" cy="125" r="94" fill="none" stroke="#e4caff" opacity=".35"/>
+                <circle cx="325" cy="125" r="76" fill="#ffbb8a"/>
+                <path d="M-50 310 Q124 18 317 153 T565 59 V320Z" fill="#8267f3"/>
+                <path d="M-15 325 Q170 260 300 168 T550 211 V340Z" fill="#beb3ff"/>
+                <path d="M24 330 Q250 130 344 217 T560 112 V344Z" fill="#6246d1"/>
+                @for (var j=0;j<15;j++)
+                {
+                    <path d="M-10 282 Q144 54 308 196 T547 120" transform="translate(0 @(j*7))" fill="none" stroke="#fff" opacity=".3"/>
+                }
+                <path d="M149 51q0 21 21 21-21 0-21 21 0-21-21-21 21 0 21-21 M443 25q0 14 14 14-14 0-14 14 0-14-14-14 14 0 14-14" fill="white"/>
+                @if (featured.Id == "welcome")
+                {
+                    <path d="m311 94 47 31-47 31z" fill="#302259"/>
+                }
+                else
+                {
+                    <path d="m293 119 32-16 32 16-32 16z M306 126v14q19 13 38 0v-14 M357 119v18" stroke="#302259" stroke-width="4" fill="none"/>
+                }
+            </svg>
+        </section>
+        <div class="ac-tools">
+            <h2>Lesson library</h2>
+            <input type="search" aria-label="Search lessons" placeholder="Search lessons" data-search />
+        </div>
+        @if (lessons.Select(x => x.Path).Distinct().Count() > 1)
+        {
+            <div class="ac-tabs" aria-label="Filter lessons">
+                @foreach (var path in lessons.Select(x => x.Path).Distinct().Prepend("All"))
+                {
+                    <button type="button" data-path="@path" aria-pressed="@(path == "All" ? "true" : "false")">@path</button>
+                }
+            </div>
+        }
+        <section class="ac-grid">
+            @foreach (var item in lessons)
+            {
+                <a href="@item.Url" class="ac-card" data-category="@item.Path">
+                    <span class="ac-meta"><i><Icon Name="@Symbol(item.Path)" Class="h-5 w-5" /></i>@item.Path
+                        @if (Done(item)) { <b>✓ Complete</b> }
+                        else if (item.Id == "welcome" && Resume > 0) { <b>In progress</b> }
+                    </span>
+                    <h3>@item.Title</h3>
+                    <p>@item.Summary</p>
+                    <span class="ac-duration">@item.Duration <strong>→</strong></span>
+                </a>
+            }
+        </section>
+        <p data-empty hidden>No matching lessons. Try another search or category.</p>
+    }
+    else if (lesson != null)
+    {
+        @if (lesson.Id == "welcome")
+        {
+            <div class="ac-classroom">
+                <div>
+                    <video controls playsinline preload="metadata" poster="/academy/media/cover.jpg" data-resume="@Resume"
+                           src="/academy/media/welcome.mp4" aria-label="Tuesday new user training">
+                        <track kind="captions" label="English" srclang="en" src="/academy/media/english.vtt" />
+                    </video>
+                    <p class="ac-muted">HR for I.T &nbsp; · &nbsp; Fictional customer, opportunity and agent settings. <span data-sync role="status"></span></p>
+                </div>
+                <aside class="ac-panel ac-index">
+                    <div class="ac-tabs"><button data-mode="chapters" aria-pressed="true">Chapters</button><button data-mode="transcript" aria-pressed="false">Transcript</button></div>
+                    <input type="search" placeholder="Search transcript" aria-label="Search transcript" hidden data-find />
+                    <div class="ac-scroll">
+                        <div data-chapters>
+                            @foreach (var part in AcademyCatalog.Chapters)
+                            {
+                                <button data-time="@part.Start.ToString(CultureInfo.InvariantCulture)"><time>@Stamp((int)part.Start)</time>@part.Name</button>
+                            }
+                        </div>
+                        <div data-transcript hidden></div>
+                    </div>
+                </aside>
+            </div>
+        }
+        <div class="ac-detail">
+            <div>
+                <section class="ac-panel">
+                    <small>@lesson.Path &nbsp; / &nbsp; @lesson.Duration</small>
+                    <h2>@(lesson.Id == "welcome" ? "Your first practice task" : lesson.Summary)</h2>
+                    <ol>
+                        @foreach (var step in lesson.Steps) { <li>@step</li> }
+                    </ol>
+                    <div class="ac-actions">
+                        <a class="ac-button" href="@lesson.Destination" target="_blank" rel="noopener">@lesson.Action ↗</a>
+                        @if (lesson.Clip is > 0)
+                        {
+                            <a href="@($"/academy?lesson=welcome&chapter={lesson.Clip}")">Watch this step · @Stamp((int)AcademyCatalog.Chapters[lesson.Clip.Value].Start)</a>
+                        }
+                    </div>
+                </section>
+                <section class="ac-panel ac-quiz">
+                    <small>Knowledge check</small>
+                    <h2>@lesson.Question</h2>
+                    <div data-answers hidden="@Done(lesson)">
+                        @for (int j=0;j<lesson.Options.Length;j++)
+                        {
+                            <button data-answer="@j">@lesson.Options[j]</button>
+                        }
+                    </div>
+                    <p role="status" data-feedback>@(Done(lesson) ? "✓ Complete. " + lesson.Explanation : "Choose one answer to finish the lesson.")</p>
+                    <a class="ac-button" data-next href="@(next?.Url ?? "/academy")" hidden="@(!Done(lesson))">@(next == null ? "Back to the library" : "Next · " + next.Title) →</a>
+                </section>
+            </div>
+            <aside>
+                @if (Tenant.Role is TenantRole.Member or TenantRole.Admin)
+                {
+                    <section class="ac-panel ac-coach">
+                        <small>✦ &nbsp; Powered by Hermes</small>
+                        <h2>Academy coach</h2>
+                        @if (Hermes.Ready)
+                        {
+                            <p>Ask about this lesson. Your question and the lesson notes go to Hermes. Leave out personal or customer details.</p>
+                            <form data-coach>
+                                <textarea aria-label="Question for Academy coach" placeholder="What should I check first?" minlength="3" maxlength="500" rows="3" required></textarea>
+                                <button class="ac-button">Ask coach →</button>
+                            </form>
+                            <p data-reply role="status"></p>
+                            <p class="ac-muted">Check AI answers before acting.</p>
+                            @if (Hermes.Managed) { <a href="/agents/hermes">Choose the coach model →</a> }
+                        }
+                        else
+                        {
+                            <p>Hermes is offline for this workspace. You can still complete every lesson.</p>
+                            @if (Tenant.Role == TenantRole.Admin) { <a href="/agents">Open Experts →</a> }
+                        }
+                    </section>
+                }
+                <section class="ac-panel ac-queue">
+                    <small>My learning path</small>
+                    @foreach (var item in lessons)
+                    {
+                        <a href="@item.Url" aria-current="@(item == lesson ? "page" : null)"><b>@(Done(item) ? "✓" : item == lesson ? "→" : "○")</b>@item.Title</a>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Lesson { get; set; }
+    [SupplyParameterFromQuery] public string? Chapter { get; set; }
+    private AcademyLesson[] lessons = [];
+    private AcademyLesson? lesson, featured, next;
+    private Dictionary<string, AcademyProgress> progress = [];
+    private int count;
+    private bool Done(AcademyLesson item) => progress.GetValueOrDefault(item.Id)?.Completed == true;
+    private int Resume => lesson?.Id == "welcome" && int.TryParse(Chapter, out var i) && i >= 0 && i < AcademyCatalog.Chapters.Length
+        ? (int)Math.Ceiling(AcademyCatalog.Chapters[i].Start)
+        : progress.GetValueOrDefault("welcome") is { Seconds: > 0 and < 382 } p ? p.Seconds : 0;
+    private static string Stamp(int seconds) => $"{seconds/60:00}:{seconds%60:00}";
+    private static IconName Symbol(string path) => path switch
+    {
+        "Marketing" => IconName.Calendar, "Sales" => IconName.Chart, "Leadership" => IconName.Board,
+        "Partner" => IconName.Users, _ => IconName.Academy
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        lessons = School.Lessons;
+        progress = await School.Mine.ToDictionaryAsync(x => x.Lesson);
+        count = lessons.Count(Done);
+        lesson = lessons.FirstOrDefault(x => x.Id == Lesson);
+        featured = lessons.FirstOrDefault(x => !Done(x)) ?? lessons.FirstOrDefault();
+        if (lesson != null)
+        {
+            var index = Array.IndexOf(lessons, lesson);
+            next = lessons.Skip(index+1).Concat(lessons.Take(index)).FirstOrDefault(x => !Done(x));
+        }
+    }
+}

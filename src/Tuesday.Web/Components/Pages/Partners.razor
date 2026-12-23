@@ -1,0 +1,193 @@
+﻿@page "/partners"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Application.Tenancy
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Domain.Tenancy
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject PartnerAccess Access
+@inject PartnerSpace Space
+@inject MarketingDesk Marketing
+@inject ITenantContext Tenant
+@inject NavigationManager Nav
+
+<PageTitle>Partner workspace · Tuesday</PageTitle>
+<div class="partners" style="--accent:@Accent">
+    <div class="top">
+        <div>
+            @if (companies.Count > 1)
+            {
+                <details><summary>Switch workspace ▾</summary>
+                    <div class="picker">@foreach (var c in companies) { <a href="/partners?partner=@c.Id">@c.Name</a> }</div>
+                </details>
+            }
+            else { <strong>Partner workspace</strong> }
+        </div>
+        <div class="actions">
+            @if (Admin)
+            {
+                <a href="/partners/manage">＋ Add company</a>
+                @if (company != null) { <a href="/partners/manage?partner=@company.Id">Manage access</a> }
+            }
+            <a href="/notifications">Notifications</a>
+        </div>
+    </div>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (company == null)
+    {
+        <article><h2>@(Partner != null ? "Workspace unavailable" : "No partner workspaces yet")</h2>
+            @if (Admin) { <a href="/partners/manage">Create a workspace and assign guests →</a> }
+            else { <p>Ask your administrator for access. Individual reviews and board grants are separate.</p> }
+            <div class="actions"><a href="/marketing">Reviews</a><a href="/workspace">Boards</a></div>
+        </article>
+    }
+    else
+    {
+        <header>
+            <div class="lockup">
+                <div class="logo">
+                    @if (company.LogoId != null) { <img src="/partners/@company.Id/logo?v=@company.LogoId" alt="@company.Name" /> }
+                    else { @Initials(company.Name) }
+                </div>
+                <div><small>SHARED WORKSPACE</small><h1>@company.Name</h1></div>
+            </div>
+            <div class="actions">
+                <a href="@FilesUrl">Shared library ↗</a>
+                @if (Admin) { <a href="@(Url + "&brand=true")">Branding</a> }
+            </div>
+        </header>
+        @if (Brand && Admin)
+        {
+            <article>
+                <h2>Workspace branding</h2>
+                <EditForm Model="Look" FormName="brand" enctype="multipart/form-data" method="post" OnValidSubmit="SaveLook">
+                    <label>Accent colour <input type="color" name="Look.Color" value="@Look.Color" /></label>
+                    <label>Logo · PNG or JPEG up to 1 MB <input name="logo" type="file" accept="image/png,image/jpeg" /></label>
+                    @if (company.LogoId != null) { <label><input name="remove" type="checkbox" /> Remove logo</label> }
+                    <div class="actions"><button>Save branding</button><a href="@Url">Cancel</a></div>
+                </EditForm>
+            </article>
+        }
+        <div class="panels">
+            <div>
+                @if (selected != null)
+                {
+                    <article>
+                        <a href="@Url">← All campaigns</a>
+                        <h2>@selected.Name</h2><p>@Range(selected)</p>
+                        <EditForm Model="Message" FormName="comment" method="post" OnValidSubmit="Send">
+                            <label>Campaign discussion<InputTextArea @bind-Value="Message.Body" required maxlength="2000" rows="4" placeholder="Share an update or ask a question…" /></label>
+                            <p>Visible to your internal team and all guests assigned to @company.Name.</p>
+                            <button>Post comment</button>
+                        </EditForm>
+                        @foreach (var n in messages)
+                        {
+                            <div class="note"><b>@n.Author</b> · @n.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST<div>@n.Body</div></div>
+                        }
+                    </article>
+                }
+                else
+                {
+                    <article>
+                        <div class="title"><h2>Shared campaigns</h2><b>@plans.Count</b></div>
+                        @if (plans.Count == 0) { <p>No campaigns shared yet.</p> }
+                        @foreach (var plan in plans)
+                        {
+                            var active = today >= plan.Start && today <= plan.End;
+                            <a class="plan" href="@(Url + "&share=" + plan.ShareId)">
+                                <div class="line"><strong>@plan.Name</strong><span class="@(active ? "live" : "")">@(active ? "Active" : today < plan.Start ? "Upcoming" : "Ended")</span></div>
+                                <p>@Range(plan)</p>
+                                <div class="track" title="Campaign time elapsed"><div style="width:@Elapsed(plan)%"></div></div>
+                                <div class="line"><small>@plan.Notes @(plan.Notes == 1 ? "comment" : "comments")</small><b>Discussion →</b></div>
+                            </a>
+                        }
+                    </article>
+                }
+            </div>
+            <div>
+                <article>
+                    <div class="title"><h2>@(Marketing.Guest ? "Your reviews" : "Partner reviews")</h2><b>@reviews.Count</b></div>
+                    @if (reviews.Count == 0) { <p>No outstanding reviews for these campaigns.</p> }
+                    @foreach (var item in reviews)
+                    {
+                        <a class="row" href="/marketing?view=edit&id=@item.Id">
+                            <i>✦</i><div><strong>@item.Title</strong><p>@item.Channel · @item.Day.ToString("dd MMM yyyy")</p></div><span>→</span>
+                        </a>
+                    }
+                    <a class="more" href="/marketing?view=reviews">All assigned reviews ↗</a>
+                </article>
+                <article>
+                    <div class="title"><h2>Recent files</h2><a href="@FilesUrl">View all ↗</a></div>
+                    @if (files.Count == 0) { <p>Add images or documents to your shared library.</p> }
+                    @foreach (var f in files)
+                    {
+                        <a class="row file" href="@($"{FilesUrl}/{f.Id}")"><i>@System.IO.Path.GetExtension(f.Name).TrimStart('.').ToUpperInvariant()</i>
+                            <div><strong>@f.Name</strong><p>@f.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy")</p></div><span>↓</span></a>
+                    }
+                </article>
+            </div>
+        </div>
+    }
+</div>
+@code {
+    [SupplyParameterFromQuery] public Guid? Partner { get; set; }
+    [SupplyParameterFromQuery] public Guid? Share { get; set; }
+    [SupplyParameterFromQuery] public bool Brand { get; set; }
+    [SupplyParameterFromForm(FormName="comment")] private Comment Message { get; set; } = new();
+    [SupplyParameterFromForm(FormName="brand")] private Branding Look { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private PartnerCompany? company;
+    private SharedPlan? selected;
+    private List<PartnerCompany> companies = [];
+    private List<SharedPlan> plans = [];
+    private List<SharedFile> files = [];
+    private List<SharedMessage> messages = [];
+    private List<Creative> reviews = [];
+    private string? error;
+    private bool Admin => Tenant.Role == TenantRole.Admin;
+    private string Accent => PartnerSpace.IsColor(company?.Accent) ? company!.Accent : "#5144ae";
+    private string Url => $"/partners?partner={company?.Id}";
+    private string FilesUrl => $"/partners/{company?.Id}/files";
+    private readonly DateOnly today = SalesBook.Today;
+    private static string Initials(string s) => string.Concat(s.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    private static string Range(SharedPlan p) => $"{p.Start:dd MMM yyyy} – {p.End:dd MMM yyyy}";
+    private int Elapsed(SharedPlan p) => Math.Clamp((int)(100L*(today.DayNumber-p.Start.DayNumber+1)/(p.End.DayNumber-p.Start.DayNumber+1)),0,100);
+
+    protected override async Task OnInitializedAsync()
+    {
+        companies = await Access.CompaniesAsync();
+        company = Partner == null ? companies.FirstOrDefault() : companies.Find(c => c.Id == Partner);
+        if (company == null) return;
+        if (HttpMethods.IsGet(Http.Request.Method)) Look.Color = Accent;
+        plans = await Space.PlansAsync(company.Id);
+        selected = plans.Find(p => p.ShareId == Share);
+        if (Share != null && selected == null) error = "This campaign is unavailable.";
+        if (selected != null) messages = await Space.MessagesAsync(company.Id, selected.ShareId);
+        files = await Space.RecentAsync(company.Id);
+        var ids = plans.Select(p => p.CampaignId).ToArray();
+        var users = await Space.GuestIdsAsync(company.Id);
+        reviews = await Marketing.Visible.Where(x => x.State == CreativeState.Review && ids.Contains(x.CampaignId)
+            && x.ReviewerId != null && users.Contains(x.ReviewerId.Value)).OrderBy(x => x.Day).ToListAsync();
+    }
+
+    private async Task Send()
+    {
+        if (company != null && selected != null && await Space.PostAsync(company.Id, selected.ShareId, Message.Body))
+            Nav.NavigateTo(Url + "&share=" + selected.ShareId);
+        else error = "Check that the discussion is still available and your message is between 1 and 2,000 characters.";
+    }
+    private async Task SaveLook()
+    {
+        if (!Admin || company == null || Partner != company.Id) return;
+        var form = await Http.Request.ReadFormAsync();
+        var file = form.Files.GetFile("logo");
+        if (file?.Length > 1048576) { error = "Logo exceeds 1 MB."; return; }
+        using var buffer = new MemoryStream();
+        if (file != null) await file.CopyToAsync(buffer);
+        if (await Space.BrandAsync(company.Id, Look.Color, buffer.Length > 0 ? buffer.ToArray() : null, form.ContainsKey("remove")))
+            Nav.NavigateTo(Url);
+        else error = "Check the colour and select a PNG or JPEG logo.";
+    }
+    public sealed class Comment { public string Body { get; set; } = ""; }
+    public sealed class Branding { public string Color { get; set; } = "#5144ae"; }
+}

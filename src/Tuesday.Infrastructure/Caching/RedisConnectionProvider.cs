@@ -10,15 +10,18 @@ public sealed class RedisConnectionProvider : IAsyncDisposable
 {
     private readonly Lazy<IConnectionMultiplexer> _multiplexer;
 
-    public RedisConnectionProvider(string configuration)
+    public bool LocalOnly { get; }
+
+    public RedisConnectionProvider(string? configuration)
     {
-        if (string.IsNullOrWhiteSpace(configuration))
+        LocalOnly = configuration == null;
+        if (configuration != null && string.IsNullOrWhiteSpace(configuration))
         {
             throw new ArgumentException("A Redis configuration string is required.", nameof(configuration));
         }
 
         _multiplexer = new Lazy<IConnectionMultiplexer>(
-            () => ConnectionMultiplexer.Connect(configuration),
+            () => ConnectionMultiplexer.Connect(configuration ?? throw new InvalidOperationException("Redis is disabled.")),
             LazyThreadSafetyMode.ExecutionAndPublication);
     }
 

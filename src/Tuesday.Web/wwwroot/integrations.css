@@ -1,0 +1,74 @@
+﻿.connect .banner{display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap;background:repeating-radial-gradient(ellipse at 81% 210%,transparent 0 18px,#ffffff17 19px 20px),linear-gradient(112deg,#282058,#5443af 61%,#8973dc);border-radius:20px;color:white;padding:27px 31px;margin-bottom:30px}
+.connect .banner h2{font-size:27px;margin:8px 0}
+.connect .banner .eyebrow,.connect .banner p{color:#e7e2ff}
+.connect .compose,.connect .picker .chosen{background:#5945bd;color:white;border-color:#5945bd}
+.connect .channelGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.connect .tile{display:flex;flex-direction:column}
+.connect .tile+.tile,.connect .settings>.panel+.panel{margin:0}
+.connect .tile .actions{justify-content:space-between;border-top:1px solid #efedf6;margin-top:auto;padding-top:16px}
+.connect .tile .actions .btn{margin-left:auto}
+.connect .account{color:#484662;font-size:13px;font-weight:500;padding:18px 0}
+.connect .avatar{font:700 21px var(--font-display,sans-serif);letter-spacing:-.035em}
+.connect .Gmail{background:#ffedec;color:#bf3d30}
+.connect .Outlook{background:#e0f2ff;color:#1167bf}
+.connect .WhatsApp{background:#dbf8ec;color:#078668;font-size:17px}
+.connect .LinkedIn{background:#1267af;color:white}
+.connect .Facebook{background:#e5ecff;color:#265bd9;font-size:27px}
+.connect .Instagram{color:white;background:linear-gradient(45deg,#ffac54,#de327a,#7951c8);font-size:18px}
+.connect .settings h3{margin:16px 0 6px}
+.connect .picker{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0}
+.connect .lead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding:10px 0;border-top:1px solid var(--edge)}
+.connect .lead span{color:#74708d;white-space:nowrap;font-size:12px}
+.connect .lead.chosen{background:#f3efff}
+.connect .message,.connect .endpoint{white-space:pre-wrap;display:block;background:#f6f6fc;line-height:1.7;border-radius:12px;padding:18px;margin:16px 0}
+.connect .endpoint{font-size:12px}
+.connect .settings input[type=checkbox]{vertical-align:middle;margin-right:5px}
+.connect #connection{margin-top:20px;scroll-margin-top:75px}
+.connect .settings p+p{margin-top:16px}
+.connect .settings .btn{padding:8px 11px}
+.connect .settings label:has(input[type=checkbox]){font-weight:500}
+.connect .settings .notice{margin-top:14px}
+@media(max-width:1150px){.connect .channelGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){nav[aria-label=Primary] li:has(a[href="/integrations"]){display:none}.agents header .actions{flex-wrap:wrap}.connect nav{gap:15px}.connect .settings{grid-template-columns:1fr}}
+@media(max-width:590px){.connect .channelGrid{grid-template-columns:1fr}.connect .banner{padding:20px}.connect .banner h2{font-size:23px}.connect nav{gap:12px;font-size:12px}.connect nav b{padding:2px 5px}.connect .tile .sectionTop{margin-bottom:13px}}
+.hub-admin header{margin-bottom:25px}
+.hub-admin .hub-layout{display:grid;grid-template-columns:268px minmax(0,790px);gap:22px;align-items:start}
+.hub-admin .hub-body{min-width:0}
+.hub-admin aside.panel{padding:14px}
+.hub-admin aside h3{font-size:12px;letter-spacing:.11em;color:#6d6786;text-transform:uppercase;margin:19px 10px 8px}
+.hub-admin aside h3:first-child{margin-top:7px}
+.hub-admin aside a{display:flex;align-items:center;gap:10px;padding:9px;border-radius:12px;color:#463f62;font-size:14px;font-weight:500}
+.hub-admin aside a:hover,.hub-admin aside a[aria-current]{background:#f0edff;color:#513ab8;text-decoration:none}
+.hub-admin aside a[aria-current]{box-shadow:inset 3px 0 #765ce6}
+.hub-admin aside i{height:8px;width:8px;border-radius:50%;background:#cecbda;margin-left:auto}
+.hub-admin aside i.on{background:#19a87a}
+.hub-admin .avatar{display:grid;place-items:center;height:48px;width:48px;flex:none;border-radius:15px}
+.hub-admin aside .avatar{width:32px;height:32px;border-radius:10px;font-size:14px}
+.hub-admin .Hermes,.hub-admin .Webhook{background:linear-gradient(145deg,#9179ff,#4832aa);color:white}
+.hub-admin .Leads{background:#d6f4ee;color:#147260}
+.hub-admin .sectionTop{padding-bottom:18px;border-bottom:1px solid #e4e4ef;margin-bottom:18px}
+.hub-admin .sectionTop p{margin:4px 0 0}
+.hub-admin .hub-toggle{display:flex;align-items:center;gap:10px;padding:15px 16px;background:#f3f1fe;border-radius:12px;color:#423586}
+.hub-admin .hub-toggle input{margin:0}
+.hub-admin .panel p{line-height:1.6;color:#645f78}
+.hub-admin .panel .notice{border:1px solid #e1dff1;background:#faf9ff;padding:13px 16px;margin:16px 0;border-radius:12px}
+.hub-admin .hub-body>.panel:not(:first-child){margin-top:16px}
+.hub-admin .panel details{margin:14px 0 0;color:#99394e}
+.hub-admin summary{cursor:pointer;font-weight:550}
+.hub-admin .panel :where(input,select):focus{outline:2px solid #a291f5;outline-offset:2px}
+.hub-admin .auth-choice:has(option[value=token]:checked) .refresh-grant,.hub-admin .auth-choice:has(option[value=oauth]:checked) .access-token{display:none}
+.hub-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:22px 0}
+.personal-ai .personal-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(290px,1fr);gap:22px;align-items:start}
+.personal-ai .personal-grid>.panel{margin:0}
+.personal-ai .personal-notes{background:linear-gradient(140deg,#f1eeff,#fff 95%);border-color:#e0daf7}
+.personal-ai .personal-notes h3{margin:22px 0 6px}
+.personal-ai .panel p{margin:8px 0 20px}
+.personal-ai .device-code{display:block;text-align:center;font-size:clamp(21px,3vw,32px);font-weight:700;letter-spacing:.1em;padding:19px;border:1px dashed #8d80cc;border-radius:14px;background:#f5f3ff;color:#4936a3;user-select:all;overflow-wrap:anywhere}
+.personal-ai .panel .compose{display:inline-flex;color:white;text-decoration:none}
+.personal-ai form>button{justify-self:start}
+.personal-ai .panel details{margin-top:26px;border-top:1px solid #ebe8f4;padding-top:20px}
+@media(max-width:940px){.personal-ai .personal-grid{grid-template-columns:minmax(0,1fr)}}
+.hub-links a{padding:18px 21px;border:1px solid #dcd7f6;background:linear-gradient(120deg,#f0ecff,white);border-radius:16px;font-size:16px}
+.hub-links span{display:block;color:#68627e;font-size:14px;font-weight:400;margin-top:5px}
+.connect .hub-draft{display:block;margin:0 0 14px}
+@media(max-width:940px){.hub-admin .hub-layout,.hub-links{grid-template-columns:1fr}.hub-admin aside.panel{display:flex;gap:4px;overflow:auto;min-width:0;padding:10px}.hub-admin aside a{flex:none}.hub-admin aside h3{display:none}.hub-admin .sectionTop{flex-wrap:wrap}.hub-admin aside a[aria-current]{box-shadow:inset 0 -3px #765ce6}}

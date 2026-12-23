@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$HERMES_PYTHON" -I /opt/tuesday-hermes/bridge.py

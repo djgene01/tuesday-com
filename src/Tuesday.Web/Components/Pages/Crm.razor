@@ -1,0 +1,179 @@
+﻿@page "/crm"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Application.Tenancy
+@using Tuesday.Infrastructure.Persistence
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject TuesdayDbContext Db
+@inject ITenantContext Tenant
+@inject NavigationManager Nav
+
+<PageTitle>CRM · Tuesday</PageTitle>
+<div class="studio">
+    <header><div><small>CRM / INTERNAL TEAM</small><h1>Companies</h1></div><a href="/crm">＋ New company</a></header>
+    <div class="columns">
+        <aside>
+            <form method="get" action="/crm">
+                <input aria-label="Search companies or contacts" type="search" name="q" value="@Q" placeholder="Search names or email" />
+            </form>
+            @foreach (var c in companies)
+            {
+                <a href="@Link(c.Id)" class="@(Account == c.Id ? "chosen" : "")"><strong>@c.Name</strong><p>@c.Summary</p></a>
+            }
+            @if (companies.Count == 0) { <p>@(string.IsNullOrEmpty(Q) ? "Add your first company." : "No matches.")</p> }
+            @if (companies.Count == 100) { <p>Showing 100 results. Search to narrow the list.</p> }
+        </aside>
+        <section>
+            @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+            @if (Account == null || company != null)
+            {
+                <article>
+                    <h2>@(company?.Name ?? "New company")</h2>
+                    <EditForm Model="Profile" FormName="profile" method="post" OnValidSubmit="Save">
+                        <label>Company name<InputText @bind-Value="Profile.Name" maxlength="160" required /></label>
+                        <label>Account overview<InputTextArea @bind-Value="Profile.Summary" rows="3" maxlength="2000" placeholder="Relationship, goals and next steps" /></label>
+                        <button type="submit">@(company == null ? "Create company" : "Save profile")</button>
+                    </EditForm>
+                </article>
+            }
+            @if (company != null)
+            {
+                <article>
+                    <h2>Deals · @opportunities.Count</h2>
+                    @foreach (var deal in opportunities)
+                    {
+                        <a class="person" href="/sales?id=@deal.Id"><strong>@deal.Name</strong>@deal.Stage · @("R" + deal.Value.ToString("N2", System.Globalization.CultureInfo.InvariantCulture))</a>
+                    }
+                    <a href="/sales?view=new&company=@company.Id">＋ New deal</a>
+                </article>
+                <article>
+                    <h2>Contacts · @contacts.Count</h2>
+                    @foreach (var person in contacts)
+                    {
+                        <a class="person" href="@($"{Link(company.Id)}&person={person.Id}")"><strong>@person.Name</strong> @person.Email</a>
+                    }
+                    <details open="@(contacts.Count == 0)">
+                        <summary>＋ Add contact</summary>
+                        <EditForm Model="PersonForm" FormName="person" method="post" OnValidSubmit="AddPerson">
+                            <label>Full name<InputText @bind-Value="PersonForm.Name" required maxlength="160" /></label>
+                            <label>Email<InputText @bind-Value="PersonForm.Email" type="email" required maxlength="254" /></label>
+                            <button type="submit">Add contact</button>
+                        </EditForm>
+                    </details>
+                </article>
+                @if (contacts.Count > 0)
+                {
+                    <article id="history">
+                        <h2>@(contacts.Find(p => p.Id == Person)?.Name ?? "All contacts") · History</h2>
+                        @if (Person != null) { <a href="@Link(company.Id)">Show all contacts</a> }
+                        <EditForm Model="Log" FormName="log" method="post" OnValidSubmit="Record">
+                            <label>Contact<InputSelect @bind-Value="Log.Contact">
+                                @foreach (var c in contacts.Where(p => Person == null || p.Id == Person))
+                                { <option value="@c.Id">@c.Name · @c.Email</option> }
+                            </InputSelect></label>
+                            <label>Interaction<InputSelect @bind-Value="Log.Channel">
+                                @foreach (var channel in channels) { <option value="@channel">@channel</option> }
+                            </InputSelect></label>
+                            <label>Notes<InputTextArea @bind-Value="Log.Note" rows="3" required maxlength="3000" /></label>
+                            <button type="submit">Log interaction</button>
+                        </EditForm>
+                        @foreach (var note in history)
+                        {
+                            <div class="event">
+                                <small>@note.Channel · @note.Created.ToString("dd MMM yyyy HH:mm") UTC</small>
+                                <strong>@contacts.Find(c => c.Id == note.ContactId)?.Name</strong>
+                                <div class="copy">@note.Note</div>
+                            </div>
+                        }
+                    </article>
+                }
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "company")] public Guid? Account { get; set; }
+    [SupplyParameterFromQuery] public Guid? Person { get; set; }
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    [SupplyParameterFromForm(FormName = "profile")] private CompanyInput Profile { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "person")] private ContactInput PersonForm { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "log")] private LogInput Log { get; set; } = new();
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private Company? company;
+    private List<Company> companies = [];
+    private List<Deal> opportunities = [];
+    private List<Contact> contacts = [];
+    private List<Interaction> history = [];
+    private string? error;
+    private static readonly string[] channels = ["Call", "Email", "Meeting", "Note"];
+    private static string Link(Guid id) => $"/crm?company={id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var query = Db.Set<Company>().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(Q))
+        {
+            var term = Q.Trim().ToLowerInvariant();
+            query = query.Where(c => c.Name.ToLower().Contains(term) || Db.Set<Contact>().Any(p =>
+                p.CompanyId == c.Id && (p.Name.ToLower().Contains(term) || p.Email.ToLower().Contains(term))));
+        }
+        companies = await query.OrderBy(c => c.Name).Take(100).ToListAsync();
+        if (Account == null) return;
+        company = await Db.Set<Company>().SingleOrDefaultAsync(c => c.Id == Account);
+        if (company == null) { error = "Company unavailable."; return; }
+        opportunities = await Db.Set<Deal>().Where(d => d.CompanyId == Account).OrderBy(d => d.CloseDate).ToListAsync();
+        contacts = await Db.Set<Contact>().Where(p => p.CompanyId == Account).OrderBy(p => p.Name).ToListAsync();
+        var ids = contacts.Where(p => Person == null || p.Id == Person).Select(p => p.Id).ToArray();
+        history = await Db.Set<Interaction>().Where(i => ids.Contains(i.ContactId)).OrderByDescending(i => i.Created).ToListAsync();
+        if (HttpMethods.IsGet(Http.Request.Method))
+        {
+            Profile.Name = company.Name;
+            Profile.Summary = company.Summary;
+            Log.Contact = ids.FirstOrDefault();
+        }
+    }
+
+    private async Task Save()
+    {
+        if (Account != null && company == null) return;
+        if (string.IsNullOrWhiteSpace(Profile.Name) || Profile.Name.Length > 160 || Profile.Summary?.Length > 2000)
+        { error = "Check the company name and overview."; return; }
+        if (company == null)
+        {
+            company = new Company { TenantId = Tenant.TenantId!.Value, Name = Profile.Name.Trim() };
+            Db.Add(company);
+        }
+        company.Name = Profile.Name.Trim();
+        company.Summary = Profile.Summary?.Trim() ?? "";
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Link(company.Id));
+    }
+
+    private async Task AddPerson()
+    {
+        if (company == null || string.IsNullOrWhiteSpace(PersonForm.Name) || PersonForm.Name.Length > 160 ||
+            string.IsNullOrWhiteSpace(PersonForm.Email) || PersonForm.Email.Length > 254 ||
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(PersonForm.Email) ||
+            contacts.Any(c => c.Email.Equals(PersonForm.Email.Trim(), StringComparison.OrdinalIgnoreCase)))
+        { error = "Enter a name and a valid email unique to this company."; return; }
+        Db.Add(new Contact { TenantId = company.TenantId, CompanyId = company.Id, Name = PersonForm.Name.Trim(), Email = PersonForm.Email.Trim() });
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Link(company.Id));
+    }
+
+    private async Task Record()
+    {
+        if (company == null || !contacts.Any(p => p.Id == Log.Contact) || !channels.Contains(Log.Channel)
+            || string.IsNullOrWhiteSpace(Log.Note) || Log.Note.Length > 3000)
+        { error = "Check the contact, channel and notes."; return; }
+        Db.Add(new Interaction { TenantId = company.TenantId, AuthorId = Tenant.UserId!.Value,
+            ContactId = Log.Contact, Channel = Log.Channel, Note = Log.Note.Trim() });
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Link(company.Id) + (Person == null ? "" : $"&person={Person}") + "#history");
+    }
+
+    public sealed class CompanyInput { public string Name { get; set; } = ""; public string Summary { get; set; } = ""; }
+    public sealed class ContactInput { public string Name { get; set; } = ""; public string Email { get; set; } = ""; }
+    public sealed class LogInput { public Guid Contact { get; set; } public string Channel { get; set; } = "Call"; public string Note { get; set; } = ""; }
+}

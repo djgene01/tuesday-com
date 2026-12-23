@@ -1,0 +1,67 @@
+﻿# Phase 8 · Integrations and automation
+
+Apply the IntegrationHub and SiteConnections migrations using the normal deployment process. Single-host SQLite creates the settings table on startup. Open **Integrations** in the sidebar or mobile account menu. Members can prepare requests and see their own outbox. Admins can configure connections, see the team queue, configure follow-up rules and approve deliveries, including their own requests. Guests and viewers have no access.
+
+## Connect one account per channel and tenant
+
+Open **Integrations → Manage connections** at `/integrations/settings` over HTTPS. Select a channel. Enter an account and API version where required. Obtain the appropriate credential through your provider and its consent process. For mail, choose either an access token or an OAuth refresh grant. Tuesday does not start browser OAuth or sync inboxes.
+
+**Check fields** validates local formats only. Re-enter secrets after checking. **Save settings** applies the change immediately. For draft-only use leave delivery disabled. To rotate credentials, replace the relevant secret fields. Blank secrets retain the saved values for the same account and credential type. A changed account requires new credentials. **Pause connection** keeps credentials. **Disconnect and clear settings** removes the site copy without reactivating a deployment default. Revoke the original token with the provider separately.
+
+The first save creates a tenant override, including any retained deployment credentials. Later changes to server defaults do not affect that override. Site values are encrypted with ASP.NET Core Data Protection and scoped by tenant and provider. Protect the database, backups and key ring together. A database administrator with the key ring may be able to recover them. Audit records contain actions and revisions rather than credentials. A previous app version ignores these overrides and uses deployment defaults, so check those before rollback.
+
+### Personal ChatGPT subscription
+
+1. Sign in as an admin. Open **Integrations → ChatGPT subscription** at `/integrations/openai` and choose **Connect ChatGPT**.
+2. Use **Open OpenAI sign-in**. Enter the one-time code only on `auth.openai.com` and approve access for your own account. Never share this code. If needed, enable device code login in ChatGPT security settings or ask your workspace admin. See [OpenAI authentication](https://developers.openai.com/codex/auth/).
+3. Return to the same Tuesday browser and choose **Check connection**. If the code expires, start again. Use **Cancel** to end a pending sign-in.
+4. Open **Agents & models**. Edit one agent and save a model from **ChatGPT subscription**. The next brief sends its selected context to OpenAI. Scheduled runs also count toward your plan. Other users cannot select your connection.
+
+**Connected** means Hermes saved the sign-in. Account limits and model access are checked by OpenAI when you run a brief. If a grant is revoked or you want a different account, expand **Disconnect ChatGPT**, confirm removal and reconnect. Disconnect removes the local sign-in. Manage remote sessions separately in OpenAI. Assigned agents keep their settings and cannot run without the selected provider.
+
+### Hermes connections
+
+* **Hermes** controls model access for the company. On a managed bridge, an admin can test and replace the Nous key. The test consumes provider credits. The bridge retains the key. Personal agent models remain under **Experts → Hermes agents & models**. The site does not accept arbitrary provider URLs.
+* Select a **Hermes drafting assistant** on a delivery channel to offer a prefilled brief. Review it before submitting. Adapt a response for email or WhatsApp, or move social content to Creative studio for review. This does not authorise delivery.
+* **Hermes webhook** is an optional link to a separate [Hermes messaging gateway route](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/messaging/webhooks.mdx). Configure a dedicated generic V2 route on loopback port 8644 in Hermes first. Restrict its tools and destination. Match the route name and unique 32-character or longer signing secret in Tuesday. Enabling the link does not initiate calls. An admin can explicitly send a summary containing type, eventId, awaitingApproval and needsReconciliation. No recipients, message bodies or CRM records are included. Check the gateway before retrying an unconfirmed delivery.
+
+### Optional deployment defaults
+
+Use the prefix `Integrations__Tenants__<tenant-guid>__<channel>__` for each environment variable. The UUID includes hyphens. Each channel accepts Account, Enabled, Token and the channel-specific fields below. Start with Enabled=false. An account and valid version format, where applicable, allow drafts. Enabled=true and a credential allow an administrator to attempt a real send. The tile reflects local configuration only.
+
+| Channel key | Account | Permissions and version |
+| --- | --- | --- |
+| Gmail | Sending email address | [Gmail send](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send) with gmail.send |
+| Outlook | Sending mailbox address | [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0) with Mail.Send |
+| WhatsApp | Phone number ID | [WhatsApp Cloud API](https://www.postman.com/meta/whatsapp-business-platform/request/8gvd47s/send-text-message) with whatsapp_business_messaging and a supported Graph Version |
+| Facebook | Page ID | [Page feed](https://developers.facebook.com/docs/graph-api/reference/page/feed/) with a Page token, pages_manage_posts and a supported Graph Version |
+| Instagram | Professional account ID linked to a Facebook Page | [Instagram publishing with Facebook Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing/) with publishing access and a supported Graph Version |
+| LinkedIn | urn:li:organization:123 or approved person URN | [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) with the appropriate w_organization_social or w_member_social grant and six-digit YYYYMM Version |
+
+Set Version to the version enabled for your application, for example v25.0 for Graph or 202606 for LinkedIn. Confirm provider approval, account privileges and token expiry with your operator. For email, an operator can supply ClientId, ClientSecret and RefreshToken **instead of** Token. Tuesday exchanges that grant for an access token on each approval using the [Google token endpoint](https://developers.google.com/identity/protocols/oauth2/web-server) or [Microsoft common endpoint](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow). Static Token takes precedence. The operator is responsible for credential rotation, including replacement refresh tokens.
+
+## Website enquiries
+
+Open **Manage connections → Lead capture**. Choose a current administrator as owner, provide a unique high-entropy secret of at least 32 characters and enable capture. The equivalent server defaults use the Leads prefix with Enabled, Owner and Key. Submit from a server over HTTPS to the endpoint shown under Automations. Use a separate secret per tenant. Keep the bearer key out of public forms and send no user cookies. In a reverse-proxy setup, ensure Tuesday receives the original HTTPS scheme from a trusted proxy.
+
+```http
+POST /integrations/leads/<tenant-guid>
+Authorization: Bearer <server-side-key>
+Content-Type: application/json
+
+{"eventId":"web-3842","company":"Bay Studio","name":"Sam Jordan","email":"sam@example.com","note":"Workshop enquiry"}
+```
+
+Send a Content-Length of at most 16 KiB. The endpoint has a separate process-wide limit of 60 requests per minute. Use a stable eventId per form submission. An authenticated retry returns the original dealId, even if the body changes. A different eventId creates another deal. The importer reuses an exact company name and a case-insensitive email within that company when found. It records a CRM interaction and creates a Discovery deal valued at zero, with a placeholder close date in 30 days and follow-up tomorrow in SAST. Review these defaults with the sales team.
+
+## Operating the queue
+
+1. Enable **Deal follow-ups** in Automations, select Gmail or Outlook and edit the message. The rule runs on save and every five minutes while its owner remains an admin. It processes up to 100 eligible drafts per pass. A due or overdue open deal must have a valid linked contact. The template substitutes the contact's full name for {name}. A deal revision gets one automatic draft. A changed deal may qualify again. Pausing stops new drafts. Cancel existing requests separately.
+2. For manual email, use **Prepare delivery**, the link on an open deal or a saved Sales expert draft. Remove internal analysis before queuing. Only one recipient is supported. For WhatsApp, verify opt-in and an active customer service window before sending a text reply. The confirmation is manual. Tuesday cannot check inbound timestamps and does not send templates. See [WhatsApp messaging policy](https://business.whatsapp.com/policy).
+3. For public posts, approve the copy in Marketing first. Select **Prepare external post**. Facebook and LinkedIn use text only. Instagram uses the approved caption and a public HTTPS JPEG URL provided separately. Use a stable URL with no query string and verify the exact image before approval. Tuesday does not publish private attachments. The provider fetches the URL at send time.
+4. Open **Outbox**, inspect the account, recipient and body, then approve or cancel. Approval attempts delivery immediately. A change to the account, deal revision, contact email or approved creative can block sending. Create a fresh request after cancellation. Only the selected text, destination and applicable media URL are sent to the provider. Messages and review history persist in the tenant database.
+5. **Accepted** means a successful provider HTTP response. Verify publication externally before marking a creative published in Marketing. For **Sending** after an interruption or **Uncertain**, reconcile with the provider before making another request. There is no automatic retry. **Rejected** requires correction and a new approval. To stop new external deliveries, pause the channel under **Manage connections**.
+
+## Verification
+
+Run `./scripts/test-portal.ps1` with Docker and .NET 10. IntegrationHubTests uses simulated HTTP responses. Before a production rollout, exercise each enabled provider with a dedicated test mailbox, number or Page and a consenting recipient. Confirm the real destination, permissions and content, then test revocation and expiry. Keep production access disabled until those checks pass.

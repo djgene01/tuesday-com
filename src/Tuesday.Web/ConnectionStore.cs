@@ -1,0 +1,173 @@
+﻿using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Tuesday.Application.Tenancy;
+using Tuesday.Domain.Auditing;
+using Tuesday.Domain.Tenancy;
+using Tuesday.Domain.Workspaces;
+using Tuesday.Infrastructure.Persistence;
+
+namespace Tuesday.Web;
+
+public sealed class ConnectionValues
+{
+    public string Account { get; set; } = "";
+    public string Version { get; set; } = "";
+    public bool Enabled { get; set; }
+    public string Token { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string ClientSecret { get; set; } = "";
+    public string RefreshToken { get; set; } = "";
+    public string Key { get; set; } = "";
+    public string Owner { get; set; } = "";
+    public string Expert { get; set; } = "";
+    public int Revision { get; set; }
+    public bool Locked { get; set; }
+    public bool HasCredential => Token.Length > 0 || RefreshToken.Length > 0 || Key.Length > 0;
+}
+
+public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
+    IDataProtectionProvider protection, IConfiguration config)
+{
+    public static readonly string[] Providers = [.. Enum.GetNames<Channel>(), "Leads", "Hermes", "Webhook"];
+
+    private IDataProtector Protector(Guid id, string provider) =>
+        protection.CreateProtector("Tuesday.Connections.v1", id.ToString("N"), provider);
+
+    public ConnectionValues Read(string provider)
+    {
+        if (!tenant.IsResolved || tenant.Role is not (TenantRole.Admin or TenantRole.Member)
+            || !Providers.Contains(provider)) throw new UnauthorizedAccessException();
+        return Read(tenant.TenantId!.Value, provider);
+    }
+
+    // Web forms arrive before tenant resolution. Only lead authentication uses this path.
+    internal ConnectionValues LeadCredentials(Guid tenantId) => Read(tenantId, "Leads");
+
+    private ConnectionValues Read(Guid tenantId, string provider)
+    {
+        var rows = db.IntegrationSettings.AsNoTracking();
+        if (!tenant.IsResolved && provider == "Leads") rows = rows.IgnoreQueryFilters();
+        var row = rows.SingleOrDefault(x => x.TenantId == tenantId && x.Provider == provider);
+        if (row == null)
+        {
+            if (provider == "Hermes") return new() { Enabled = true };
+            return config.GetSection($"Integrations:Tenants:{tenantId}:{provider}").Get<ConnectionValues>() ?? new();
+        }
+        try
+        {
+            var result = JsonSerializer.Deserialize<ConnectionValues>(Protector(tenantId, provider).Unprotect(row.ProtectedData))
+                ?? throw new JsonException();
+            result.Revision = row.Revision;
+            return result;
+        }
+        catch (Exception e) when (e is CryptographicException or JsonException)
+        {
+            // Never re-enable a deployment credential when a saved override cannot be read.
+            return new() { Locked = true, Revision = row.Revision };
+        }
+    }
+
+    public async Task<string?> UpdateAsync(string provider, int revision, IFormCollection form,
+        string action, CancellationToken ct)
+    {
+        if (!tenant.IsResolved || tenant.Role != TenantRole.Admin || !Providers.Contains(provider))
+            return "Administrator access required.";
+        var current = Read(provider);
+        if (revision != current.Revision) return "Settings changed. Reload before trying again.";
+        string Field(string name) => form[name].ToString().Trim();
+        if (action is not ("save" or "clear" or "check" or "pause")) return "Unknown action.";
+        if (current.Locked && action != "clear") return "Unable to unlock credentials. Restore the key ring or clear these settings.";
+        var value = new ConnectionValues { Enabled = Field("enabled") == "yes" };
+        if (action == "clear")
+        {
+            if (provider == "Hermes" || Field("confirmClear") != "yes") return "Confirm disconnection first.";
+            value = new();
+        }
+        else if (action == "pause")
+        {
+            value = current;
+            value.Enabled = false;
+        }
+        else if (provider != "Hermes")
+        {
+            var issues = await ValidateAsync(provider, current, value, Field, ct);
+            if (issues != null) return issues;
+        }
+        if (action == "check") return null;
+        var id = tenant.TenantId!.Value;
+        var row = await db.IntegrationSettings.SingleOrDefaultAsync(x => x.Provider == provider, ct);
+        if ((row?.Revision ?? 0) != revision) return "Settings changed. Reload before trying again.";
+        if (row == null)
+        {
+            row = new() { TenantId = id, Provider = provider, ProtectedData = "" };
+            db.IntegrationSettings.Add(row);
+        }
+        row.Revision++;
+        row.Updated = DateTimeOffset.UtcNow;
+        row.ProtectedData = Protector(id, provider).Protect(JsonSerializer.Serialize(value));
+        db.AuditEntries.Add(AuditEntry.Record(id, tenant.UserId, "integration." + action, "Integration", provider,
+            $"revision={row.Revision}, enabled={value.Enabled}"));
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { return "Settings could not be saved. Reload to check the latest revision."; }
+        return null;
+    }
+
+    private async Task<string?> ValidateAsync(string provider, ConnectionValues current,
+        ConnectionValues value, Func<string,string> field, CancellationToken ct)
+    {
+        static bool Valid(string secret) => secret.Length is > 0 and <= 8192 && secret.All(c => c is >= '!' and <= '~');
+        if (provider is "Leads" or "Webhook")
+        {
+            if (provider == "Leads")
+            {
+                if (!Guid.TryParse(field("owner"), out var owner) ||
+                    !await db.Memberships.AnyAsync(x => x.UserId == owner && x.Role == TenantRole.Admin, ct))
+                    return "Choose a current company administrator.";
+                value.Owner = owner.ToString();
+            }
+            else
+            {
+                value.Account = field("account");
+                if (!Regex.IsMatch(value.Account, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z"))
+                    return "Enter a route name using letters, digits, underscores or hyphens.";
+            }
+            value.Key = field("key");
+            if (value.Key == "" && current.Account == value.Account) value.Key = current.Key;
+            if (!Valid(value.Key) || value.Key.Length < 32) return "Use a separate secret of at least 32 characters without spaces.";
+            return null;
+        }
+
+        var channel = Enum.Parse<Channel>(provider);
+        value.Account = field("account");
+        value.Version = ChannelGateway.Mail(channel) ? "" : field("version");
+        value.Expert = field("expert");
+        if (value.Expert != "" && !HermesExperts.ConversationRoles.Contains(value.Expert)) return "Choose a listed Hermes expert.";
+        if (ChannelGateway.Describe(channel, value).Account == "") return "Check the account identifier and API version.";
+        var same = current.Account == value.Account;
+        if (ChannelGateway.Mail(channel) && field("mode") == "oauth")
+        {
+            value.ClientId = field("clientId");
+            value.ClientSecret = field("clientSecret");
+            value.RefreshToken = field("refreshToken");
+            if (same && current.ClientId == value.ClientId)
+            {
+                if (value.ClientSecret == "") value.ClientSecret = current.ClientSecret;
+                if (value.RefreshToken == "") value.RefreshToken = current.RefreshToken;
+            }
+            if (!Valid(value.ClientId) || !Valid(value.ClientSecret) || !Valid(value.RefreshToken))
+                return "Supply a client ID, client secret and refresh token for this mailbox.";
+        }
+        else
+        {
+            value.Token = field("token");
+            if (same && value.Token == "") value.Token = current.Token;
+            if (value.Token == "" && (value.Enabled || current.HasCredential))
+                return "Provide a fresh token for the selected account or credential type.";
+            if (value.Token != "" && !Valid(value.Token)) return "Check the access token for spaces or invalid characters.";
+        }
+        return null;
+    }
+}

@@ -24,12 +24,15 @@ Microsoft.CodeAnalysis.CSharp.Workspaces
 Microsoft.CodeAnalysis.Workspaces.Common
 Microsoft.CodeAnalysis.Workspaces.MSBuild
 Microsoft.CodeCoverage
+Microsoft.Data.Sqlite.Core
 Microsoft.EntityFrameworkCore
 Microsoft.EntityFrameworkCore.Abstractions
 Microsoft.EntityFrameworkCore.Analyzers
 Microsoft.EntityFrameworkCore.Design
 Microsoft.EntityFrameworkCore.InMemory
 Microsoft.EntityFrameworkCore.Relational
+Microsoft.EntityFrameworkCore.Sqlite
+Microsoft.EntityFrameworkCore.Sqlite.Core
 Microsoft.Extensions.AmbientMetadata.Application
 Microsoft.Extensions.Caching.Abstractions
 Microsoft.Extensions.Caching.Memory
@@ -154,6 +157,12 @@ xunit.runner.visualstudio
 # Database (PostgreSQL licence / MIT)
 Npgsql
 Npgsql.EntityFrameworkCore.PostgreSQL
+
+# SQLitePCLRaw (Apache-2.0)
+SQLitePCLRaw.bundle_e_sqlite3
+SQLitePCLRaw.core
+SQLitePCLRaw.lib.e_sqlite3
+SQLitePCLRaw.provider.e_sqlite3
 
 # Other (MIT unless noted)
 AngleSharp

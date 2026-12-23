@@ -37,7 +37,7 @@ public sealed class BoardBroadcaster(
             .SendAsync("update-changed", updateEvent, cancellationToken)
             .ConfigureAwait(false);
 
-        await PublishToRedisAsync(updateEvent).ConfigureAwait(false);
+        if (!redis.LocalOnly) await PublishToRedisAsync(updateEvent).ConfigureAwait(false);
     }
 
     /// <summary>Raises the local event only — used by the relay for a message from another replica.</summary>

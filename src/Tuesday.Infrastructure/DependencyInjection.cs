@@ -25,22 +25,23 @@ public static class DependencyInjection
                 "ConnectionStrings:Default is required. Set it via environment variable or appsettings.");
         }
 
+        var singleHost = configuration.GetValue<bool>("SingleHost:Enabled");
         var redisConfiguration = configuration["Redis:Configuration"];
-        if (string.IsNullOrWhiteSpace(redisConfiguration))
+        if (!singleHost && string.IsNullOrWhiteSpace(redisConfiguration))
         {
             throw new InvalidOperationException(
                 "Redis:Configuration is required. Set it via environment variable or appsettings.");
         }
 
-        services.AddSingleton<IDbConnectionFactory>(new NpgsqlConnectionFactory(connectionString));
-        services.AddSingleton(new RedisConnectionProvider(redisConfiguration));
+        services.AddSingleton<IDbConnectionFactory>(singleHost ? new SingleHostDatabase(connectionString) : new NpgsqlConnectionFactory(connectionString));
+        services.AddSingleton(new RedisConnectionProvider(singleHost ? null : redisConfiguration));
 
-        services.AddDbContext<TuesdayDbContext>(options => ConfigureDatabase(options, connectionString));
+        services.AddDbContext<TuesdayDbContext>(options => ConfigureDatabase(options, connectionString, singleHost));
 
         // Interactive circuits can run two handlers at once; a scoped context cannot
         // survive that. Write and grid-read paths take a fresh context per operation.
         services.AddDbContextFactory<TuesdayDbContext>(
-            options => ConfigureDatabase(options, connectionString),
+            options => ConfigureDatabase(options, connectionString, singleHost),
             ServiceLifetime.Scoped);
 
         // One resolved tenant per request; both interfaces point at the same instance so
@@ -107,8 +108,9 @@ public static class DependencyInjection
     /// One place that knows which EF provider is in use. Anything provider-specific belongs
     /// here or in the model builder, never spread across services.
     /// </summary>
-    private static void ConfigureDatabase(DbContextOptionsBuilder options, string connectionString)
+    private static void ConfigureDatabase(DbContextOptionsBuilder options, string connectionString, bool singleHost)
     {
+        if (singleHost) { options.UseSqlite(connectionString); return; }
         options.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null);

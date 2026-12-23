@@ -4,6 +4,7 @@ namespace Tuesday.Web.Components.Ui;
 public enum IconName
 {
     Workspace,
+    Academy,
     Search,
     Bell,
     Key,

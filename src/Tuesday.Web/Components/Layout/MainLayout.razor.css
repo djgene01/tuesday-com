@@ -1,0 +1,11 @@
+.min-h-screen {
+    --color-brand:#5746bc;
+    --color-brand-hover:#4939a4;
+    --color-brand-press:#392e83;
+    --color-brand-tint:#dcd6ff;
+    --color-brand-wash:#f0edff;
+    --color-brand-ink:#433695;
+    --color-canvas:#f8f8fc;
+}
+
+@media(max-width:767px){nav:has(li:nth-child(7)) .account-nav {display:none}}

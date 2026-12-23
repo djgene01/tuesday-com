@@ -1,0 +1,255 @@
+﻿using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Tuesday.Application.Tenancy;
+using Tuesday.Domain.Tenancy;
+using Tuesday.Domain.Workspaces;
+using Tuesday.Infrastructure.Persistence;
+using Tuesday.Infrastructure.Queries;
+using Tuesday.Web;
+
+namespace Tuesday.Tests.Integration;
+
+public sealed class IntegrationHubTests : IDisposable
+{
+    private readonly Guid company = Guid.NewGuid(), admin = Guid.NewGuid();
+    private readonly TenantContext caller = new();
+    private readonly TuesdayDbContext db;
+    private readonly IntegrationDesk desk;
+    private readonly Traffic transport = new();
+    private readonly HttpClient http;
+    private readonly IConfigurationRoot config;
+    private readonly DbContextOptions<TuesdayDbContext> options;
+    private readonly ChannelGateway gateway;
+    private string Prefix(Channel channel) => $"Integrations:Tenants:{company}:{channel}:";
+    private static DraftInput Email() => new() { Recipient = "alex@example.com", Subject = "Café meeting", Body = "Hello there" };
+    private static IncomingLead Lead() => new("order-12", "Bay Studio", "Sam", "sam@example.com", "Workshop");
+
+    public IntegrationHubTests()
+    {
+        caller.Resolve(company, admin, TenantRole.Admin);
+        options = new DbContextOptionsBuilder<TuesdayDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        db = new TuesdayDbContext(options, caller);
+        http = new HttpClient(transport);
+        config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        foreach (var channel in Enum.GetValues<Channel>())
+        {
+            var key = Prefix(channel);
+            config[key + "Account"] = channel switch
+            {
+                Channel.LinkedIn => "urn:li:organization:123",
+                Channel.Gmail or Channel.Outlook => "sales@example.com",
+                _ => "1234567"
+            };
+            config[key + "Version"] = channel == Channel.LinkedIn ? "202606" : "v25.0";
+            config[key + "Token"] = "fixture";
+            config[key + "Enabled"] = "true";
+        }
+        gateway = new ChannelGateway(http, config, caller);
+        desk = new IntegrationDesk(db, caller, gateway);
+    }
+
+    [Theory]
+    [InlineData(Channel.Gmail, "gmail.googleapis.com", "/messages/send")]
+    [InlineData(Channel.Outlook, "graph.microsoft.com", "/sendMail")]
+    [InlineData(Channel.Facebook, "graph.facebook.com", "/feed")]
+    [InlineData(Channel.LinkedIn, "api.linkedin.com", "/rest/posts")]
+    [InlineData(Channel.WhatsApp, "graph.facebook.com", "/messages")]
+    [InlineData(Channel.Instagram, "graph.facebook.com", "/media_publish")]
+    public async Task ExplicitAdminApprovalUsesCorrectProviderOnce(Channel channel, string host, string path)
+    {
+        var form = Email();
+        Guid? creative = null;
+        if (ChannelGateway.Social(channel))
+        {
+            var post = new Creative { TenantId = company, Channel = channel.ToString(), State = CreativeState.Approved,
+                Copy = "Approved copy", Revision = 4 };
+            db.Add(post);
+            await db.SaveChangesAsync();
+            creative = post.Id;
+            form.Image = "https://media.example.com/post.jpg";
+            form.Revision = 4;
+        }
+        if (channel == Channel.WhatsApp) form.Recipient = "+27821234567";
+        caller.Resolve(company, Guid.NewGuid(), TenantRole.Member);
+        Assert.Null(await desk.QueueAsync(channel, form, creative, null));
+        var job = await desk.Outbox.SingleAsync();
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        caller.Resolve(company, admin, TenantRole.Admin);
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", false));
+        Assert.Empty(transport.Requests);
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(DeliveryState.Accepted, job.State);
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(channel == Channel.Instagram ? 3 : 1, transport.Requests.Count);
+        var sent = transport.Requests.Last();
+        Assert.Equal(host, sent.Url.Host);
+        Assert.EndsWith(path, sent.Url.AbsolutePath);
+        Assert.Equal("Bearer fixture", sent.Auth);
+        if (channel == Channel.Gmail)
+        {
+            using var envelope = JsonDocument.Parse(sent.Body);
+            var raw = envelope.RootElement.GetProperty("raw").GetString()!.Replace('-', '+').Replace('_', '/');
+            var mime = Encoding.UTF8.GetString(Convert.FromBase64String(raw.PadRight((raw.Length + 3) / 4 * 4, '=')));
+            Assert.Contains("To: alex@example.com\r\n", mime);
+            Assert.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes(form.Body)), mime);
+        }
+        else if (channel == Channel.WhatsApp) Assert.Contains("27821234567", sent.Body);
+        else if (channel == Channel.Outlook) Assert.Contains(form.Recipient, sent.Body);
+        else
+        {
+            Assert.Contains("Approved copy", transport.Requests[0].Body);
+            Assert.DoesNotContain(form.Body, transport.Requests[0].Body);
+            if (channel == Channel.Instagram) Assert.Contains("777", sent.Body);
+        }
+    }
+
+    [Fact]
+    public async Task OAuthRefreshUsesOnlyTokenServiceAndThenSendsWithAccessToken()
+    {
+        var key = Prefix(Channel.Gmail);
+        config[key + "Token"] = null;
+        config[key + "RefreshToken"] = "refresh-fixture";
+        config[key + "ClientId"] = "app";
+        config[key + "ClientSecret"] = "secret-fixture";
+        await desk.QueueAsync(Channel.Gmail, Email(), null, null);
+        await desk.DecideAsync((await desk.Outbox.SingleAsync()).Id, "send", true);
+        Assert.Equal("oauth2.googleapis.com", transport.Requests.First().Url.Host);
+        Assert.Equal("Bearer refreshed", transport.Requests.Last().Auth);
+        Assert.DoesNotContain("secret-fixture", transport.Requests.Last().Body);
+    }
+
+    [Fact]
+    public async Task LeadsAndDueWorkAreIdempotentAndChangedContactsBlockSending()
+    {
+        var id = await LeadCapture.CaptureAsync(db, caller, Lead());
+        Assert.NotNull(id);
+        Assert.Equal(id, await LeadCapture.CaptureAsync(db, caller, Lead()));
+        Assert.Single(await db.Set<Interaction>().ToListAsync());
+        var deal = await desk.Deals.SingleAsync();
+        Assert.Equal(SalesBook.Today.AddDays(1), deal.FollowUp);
+        Assert.True(await desk.SaveRuleAsync(new RuleInput { Enabled = true }));
+        Assert.Equal(0, await desk.PrepareDueAsync());
+        deal.FollowUp = SalesBook.Today;
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await desk.PrepareDueAsync());
+        Assert.Equal(0, await desk.PrepareDueAsync());
+        var job = await desk.Outbox.SingleAsync();
+        Assert.Contains("Hi Sam,", job.Body);
+        (await desk.Contacts.SingleAsync()).Email = "other@example.com";
+        await db.SaveChangesAsync();
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task ReviewIsScopedToCreatorAndTenantAdmins()
+    {
+        Assert.Null(await desk.QueueAsync(Channel.Outlook, Email(), null, null));
+        var job = await desk.Outbox.SingleAsync();
+        caller.Resolve(Guid.NewGuid(), admin, TenantRole.Admin);
+        Assert.Empty(await desk.Outbox.ToListAsync());
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        caller.Resolve(company, Guid.NewGuid(), TenantRole.Member);
+        Assert.Empty(await desk.Outbox.ToListAsync());
+        Assert.False(await desk.SaveRuleAsync(new RuleInput { Enabled = true }));
+        caller.Resolve(company, admin, TenantRole.Guest);
+        Assert.Empty(await desk.Outbox.ToListAsync());
+        Assert.NotNull(await desk.QueueAsync(Channel.Gmail, Email(), null, null));
+        Assert.Null(await LeadCapture.CaptureAsync(db, caller, Lead()));
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task ConcurrentReviewerCannotReplayAnUncertainSend()
+    {
+        await desk.QueueAsync(Channel.Gmail, Email(), null, null);
+        var job = await desk.Outbox.SingleAsync();
+        await using var other = new TuesdayDbContext(options, caller);
+        var concurrent = new IntegrationDesk(other, caller, gateway);
+        await concurrent.Outbox.LoadAsync();
+        transport.Timeout = true;
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(DeliveryState.Uncertain, job.State);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => concurrent.DecideAsync(job.Id, "send", true));
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Single(transport.Requests);
+    }
+
+    [Fact]
+    public async Task RevalidatesAccountSwitchAndApprovedRevision()
+    {
+        var post = new Creative { TenantId = company, Channel = "Facebook", Copy = "Original", State = CreativeState.Approved };
+        db.Add(post);
+        await db.SaveChangesAsync();
+        Assert.Null(await desk.QueueAsync(Channel.Facebook, Email(), post.Id, null));
+        Assert.NotNull(await desk.QueueAsync(Channel.Facebook, Email(), post.Id, null));
+        var job = await desk.Outbox.SingleAsync();
+        var key = Prefix(Channel.Facebook);
+        config[key + "Account"] = "7654321";
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        config[key + "Account"] = job.Account;
+        config[key + "Enabled"] = "false";
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        config[key + "Enabled"] = "true";
+        post.Revision++;
+        await db.SaveChangesAsync();
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Null(await desk.DecideAsync(job.Id, "cancel", false));
+        Assert.Empty(transport.Requests);
+    }
+
+    [Theory]
+    [InlineData(401, DeliveryState.Rejected)]
+    [InlineData(429, DeliveryState.Rejected)]
+    [InlineData(503, DeliveryState.Uncertain)]
+    public async Task ProviderErrorsDoNotRetryOrExposeResponseBodies(int code, DeliveryState state)
+    {
+        transport.Status = (HttpStatusCode)code;
+        await desk.QueueAsync(Channel.Outlook, Email(), null, null);
+        var job = await desk.Outbox.SingleAsync();
+        await desk.DecideAsync(job.Id, "send", true);
+        Assert.Equal(state, job.State);
+        Assert.DoesNotContain("777", job.Result);
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Single(transport.Requests);
+    }
+
+    [Fact]
+    public void RejectsUnreviewedRecipientsAndPrivateMediaLinks()
+    {
+        var input = Email();
+        input.Subject = "Hello\r\nBcc: extra@example.com";
+        Assert.NotNull(IntegrationDesk.Validate(Channel.Gmail, input));
+        input.Subject = "OK";
+        input.Recipient = "alex@example.com, extra@example.com";
+        Assert.NotNull(IntegrationDesk.Validate(Channel.Outlook, input));
+        Assert.NotNull(IntegrationDesk.Validate(Channel.WhatsApp, input));
+        Assert.False(ChannelGateway.SafeImage("https://localhost/image.jpg"));
+        Assert.False(ChannelGateway.SafeImage("https://cdn.example.com/private.jpg?key=abc"));
+    }
+
+    private sealed class Traffic : HttpMessageHandler
+    {
+        public readonly List<(Uri Url, string Body, string? Auth)> Requests = [];
+        public bool Timeout;
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var url = request.RequestUri!;
+            Requests.Add((url, request.Content == null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.ToString()));
+            if (Timeout) throw new TaskCanceledException();
+            var body = url.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)
+                ? """{"access_token":"refreshed"}""" : """{"id":"777","status_code":"FINISHED"}""";
+            return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    public void Dispose()
+    {
+        http.Dispose();
+        db.Dispose();
+    }
+}
