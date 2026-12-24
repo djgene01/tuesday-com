@@ -11,6 +11,13 @@ public sealed partial class MainAgent
     {
         SalesTools();
         MarketingTools();
+        Add("ceo_overview", "Read company targets, month-to-date results, estimated activity cost, automation holds, risks and first approval page. Use original workspaces for decisions. No settings changes.", false, async a =>
+        {
+            var desk = Get<ExecutiveDesk>();
+            var report = await desk.ReportAsync(30,1);
+            return new { company = await desk.CeoAsync(report), report.Pending, report.Decisions,
+                link = "/executive/ceo", approvals = "/executive?view=approvals" };
+        });
         Add("overview", "Start here. Get business KPIs, overdue work, pending decisions, provider readiness and next tools. Default 90 days.", false, async a =>
         {
             var days = a.Int("days", 90);

@@ -46,11 +46,11 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 21 read-only tools or 47 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 22 read-only tools or 48 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
-| Command centre and Academy | `overview`, `academy` | |
+| Command centre and Academy | `overview`, `ceo_overview`, `academy` | |
 | Agents and models | `list_agents`, `list_models` | `save_agent`, `configure_plan`, `control_plan`, `brief_agent` |
 | Drafts | `list_runs`, `get_run` | `dismiss_run` |
 | Boards | `list_boards`, `list_items`, `list_updates` | `create_board`, `create_item`, `set_cell`, `post_update` |
@@ -161,3 +161,7 @@ For weekly reporting use the portal template or configure the Marketing Director
 Call `tuesday_sales_director` for forecast windows, up to 20 recent campaign summaries and paginated priorities. Use take and offset to page the priorities. Check reasons, contact availability and outstanding deliveries. With authorisation use `tuesday_save_deal` with id, revision and follow_up to set a suggested date. Refresh the deal before drafting.
 
 Call `tuesday_draft_sales_email` with an open deal id, current revision and channel Gmail or Outlook. It uses Hermes allowance and queues the result for human review. Return the outbox link to the reviewer. Check the outbox after any timeout. Social publishing grants do not approve sales emails.
+
+### CEO overview
+
+Call `tuesday_ceo_overview` with no arguments to review monthly targets, progress, estimated activity costs, automation pauses, interventions and the first page of approval links. It is read-only and runs within the token owner’s admin scope. Follow the [CEO guide](executive.md#ceo-overview) for how counts, pauses and cost estimates work. Approval links do not delegate publishing rights. Only portal admins can change these company controls.

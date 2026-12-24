@@ -36,6 +36,10 @@
     @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
     @if (current != null)
     {
+        @if (current.Role == ExpertDesk.Director && View == "handoff")
+        {
+            <p class="notice">Marketing to Sales template · Saving changes your existing Marketing Director plan to Manual. Choose a cadence before saving to keep a recurring plan. Sales Director receives the full resulting draft for a second private review.</p>
+        }
         @if (current.Role == ExpertDesk.Director)
         {
             <p class="notice"><a href="/agents?role=Marketing%20Director&view=weekly">Load weekly executive report template</a> · Review the mission, schedule and data access before saving. Saving updates your existing director plan and may use model allowance.</p>
@@ -219,6 +223,13 @@
                     Settings.Frequency = Frequency.Daily;
                     Settings.Time = "07:30";
                     Settings.Pipeline = true;
+                }
+                if (current.Role == ExpertDesk.Director && View == "handoff")
+                {
+                    Settings.Handoff = "Sales Director";
+                    Settings.Mission = "Identify the most important campaign opportunity. Write a handoff for Sales Director with an audience, verified offer, qualifying questions and suggested next step. Do not invent customer details.";
+                    Settings.Campaigns = true;
+                    Settings.Frequency = Frequency.Manual;
                 }
                 if (current.Role == ExpertDesk.Director && View == "weekly")
                 {

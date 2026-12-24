@@ -37,6 +37,32 @@ public sealed class AgentControlTests : IDisposable
     }
 
     [Fact]
+    public async Task CompanyHoldSkipsRecurringPlansAndSalesReceivesOnlyTheHandoff()
+    {
+        caller.Resolve(tenant,owner,TenantRole.Admin);
+        var controls = new ExecutiveDesk(db,caller,hermes);
+        Assert.True(await controls.SetControlsAsync(new(HoldPlans:true)));
+        var input = new AgentSettings { Mission = "Plan", Knowledge = "PrivateContext", Frequency = Frequency.Daily, Handoff = "Sales Director" };
+        Assert.True(await desk.ConfigureAsync(ExpertDesk.Director,input,false));
+        var plan = await desk.Plans.SingleAsync();
+        var due = plan.NextDue!.Value;
+        await desk.ScheduleAsync(plan.Id,due);
+        Assert.Empty(desk.Mine);
+        Assert.Equal(due.AddDays(1),plan.NextDue);
+        Assert.True(await controls.SetControlsAsync(new(Revision:1)));
+        await desk.ScheduleAsync(plan.Id,due.AddDays(1));
+        var parent = await desk.Mine.SingleAsync();
+        await desk.RunDueAsync(parent.Id);
+        var child = await desk.Mine.SingleAsync(t => t.ParentId == parent.Id);
+        Assert.Equal("Sales Director",child.Expert);
+        await desk.RunDueAsync(child.Id);
+        Assert.Contains("DraftResult",recorder.Calls.Last());
+        Assert.DoesNotContain("PrivateContext",recorder.Calls.Last());
+        Assert.Equal(DraftState.Review,child.State);
+        Assert.Empty(db.Set<Delivery>());
+    }
+
+    [Fact]
     public async Task SalesEmailIsPersonalisedPrivateAndQueuedOnlyOnce()
     {
         var company = new Company { TenantId = tenant, Name = "Studio" };

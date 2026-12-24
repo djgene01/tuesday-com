@@ -28,3 +28,5 @@ When only four tools are available, use `tuesday_list_boards` to find visible bo
 - Use `tuesday_director_plan` for the weekly campaign review. For an authorised follow-up draft call `tuesday_prepare_followup` with the campaign revision and exact proposed slot. Review any image and attach it before requesting approval. Follow the existing social publishing and scheduling controls. Suggested slots alone confer no publication authority.
 
 - Start sales reviews with `tuesday_sales_director`. Explain the score and check the deal before setting a date. Preserve existing follow-ups. Use `tuesday_draft_sales_email` for authorised drafts, then return the outbox link for human review. Never infer consent to send from a social publishing grant.
+
+- Use `tuesday_ceo_overview` for a management briefing. Distinguish calendar-month results from rolling-window totals, estimates from invoices and missing rates from zero. Surface outstanding approvals with their original review links. Respect automation pauses and delegated permissions.

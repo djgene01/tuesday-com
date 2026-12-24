@@ -51,7 +51,7 @@ public sealed partial class ExpertDesk
             "Summarise priorities, decisions needed and upcoming deadlines. For weekly reports highlight performance, risks and the week ahead.",
             "M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h3", "amber")
     ];
-    public static readonly string[] Delegates = ["Content editor", "SEO specialist", "Social strategist", "Campaign strategist"];
+    public static readonly string[] Delegates = ["Sales Director", "Content editor", "SEO specialist", "Social strategist", "Campaign strategist"];
     private bool Internal => tenant.Role is TenantRole.Admin or TenantRole.Member;
     public IQueryable<AgentPlan> Plans => db.Set<AgentPlan>().Where(p => p.OwnerId == tenant.UserId && Internal);
 
@@ -130,7 +130,7 @@ public sealed partial class ExpertDesk
             plan.Paused = true;
             plan.Revision++;
         }
-        else if (!await PendingAsync(plan)) Queue(plan, plan.Frequency.ToString());
+        else if (!(await CompanyControls.ReadAsync(db)).HoldPlans && !await PendingAsync(plan)) Queue(plan, plan.Frequency.ToString());
         plan.Advance(now);
         // NextDue and Revision are concurrency tokens. Queue and advance commit together.
         await db.SaveChangesAsync();
@@ -142,7 +142,8 @@ public sealed partial class ExpertDesk
         {
             OwnerId = plan.OwnerId, TenantId = plan.TenantId, PlanId = plan.Id, PlanRevision = plan.Revision,
             Expert = parent == null ? plan.Expert : plan.Handoff, ParentId = parent?.Id,
-            Brief = parent == null ? plan.Mission : "Produce the specialist deliverable requested in the Marketing Director’s brief.",
+            Brief = parent == null ? plan.Mission : plan.Handoff == "Sales Director" ?
+                "Turn the marketing brief into a sales follow-up plan. Identify qualification questions and draft outreach for review. Never claim to have sent it." : "Produce the specialist deliverable requested in the Marketing Director’s brief.",
             State = DraftState.Scheduled, Trigger = trigger
         });
     }

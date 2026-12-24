@@ -219,7 +219,7 @@ public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext 
     public async Task<int> PrepareDueAsync()
     {
         var rule = await Rules.SingleOrDefaultAsync(r => r.Enabled && r.Owner == tenant.UserId);
-        if (rule == null) return 0;
+        if (rule == null || (await CompanyControls.ReadAsync(db)).HoldFollowUps) return 0;
         var account = gateway.Describe(rule.Channel).Account;
         if (account == "") return 0;
         await FillDatesAsync();

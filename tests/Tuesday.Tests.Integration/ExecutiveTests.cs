@@ -45,6 +45,57 @@ public sealed class ExecutiveTests : IDisposable
         return deal;
     }
 
+    [Fact]
+    public async Task CompanyControlsAreRevisionCheckedAndTenantBound()
+    {
+        Assert.False(await desk.SetControlsAsync(new(Revenue: -1)));
+        Assert.True(await desk.SetControlsAsync(new(Revenue: 50000,Posts: 10,HoldBriefs:true)));
+        Assert.False(await desk.SetControlsAsync(new(Revenue: 70000)));
+        caller.Resolve(tenant,Guid.NewGuid(),TenantRole.Admin);
+        Assert.Equal(50000,(await CompanyControls.ReadAsync(db)).Revenue);
+        caller.Resolve(tenant,owner,TenantRole.Member);
+        Assert.False(await desk.SetControlsAsync(new(Revision:1)));
+        caller.Resolve(Guid.NewGuid(),owner,TenantRole.Admin);
+        Assert.Equal(new CompanyControls(),await CompanyControls.ReadAsync(db));
+    }
+
+    [Fact]
+    public async Task MonthlyResultsExcludeMailAndPrivateAgentText()
+    {
+        Add(SalesStage.Won,0,3500);
+        Add(SalesStage.Won,-40,1000);
+        db.AddRange(new Delivery { TenantId = tenant, Channel = Channel.Gmail, Decided = DateTimeOffset.UtcNow, State = DeliveryState.Accepted },
+            new Delivery { TenantId = tenant, Channel = Channel.LinkedIn, Decided = DateTimeOffset.UtcNow, State = DeliveryState.Accepted },
+            new ExpertTurn { TenantId = tenant, Expert = "PrivateRole", OwnerId = Guid.NewGuid(), Brief = "Secret", Answer = "Hidden",
+                Started = DateTimeOffset.UtcNow, State = DraftState.Review },
+            new MarketingVisual { TenantId = tenant, Agent = "Test", Prompt = "Secret", Shape = "square", Quality = "medium",
+                Started = DateTimeOffset.UtcNow, State = VisualState.Ready });
+        await db.SaveChangesAsync();
+        Assert.True(await desk.SetControlsAsync(new(TextRate:2,ImageRate:7,Budget:5)));
+        var result = await desk.CeoAsync(await desk.ReportAsync(30));
+        Assert.Equal(3500,result.Revenue);
+        Assert.Equal(1,result.Posts);
+        Assert.Equal(9,result.EstimatedCost);
+        Assert.Contains(result.Risks,r => r.Title.Contains("cost"));
+        Assert.DoesNotContain("Secret",System.Text.Json.JsonSerializer.Serialize(result));
+        Assert.True(await desk.SetControlsAsync(new(TextRate:2,Revision:1)));
+        Assert.Null((await desk.CeoAsync(await desk.ReportAsync(30))).EstimatedCost);
+    }
+
+    [Fact]
+    public async Task BriefPauseSkipsOccurrenceAndPreservesSchedule()
+    {
+        Assert.True(await desk.SetControlsAsync(new(HoldBriefs:true)));
+        Assert.True(await desk.SaveAsync(0,["brief"],30,null,new TimeOnly(7,30)));
+        var due = (await desk.LayoutAsync()).NextDue!.Value;
+        await desk.RunDueAsync(due,default);
+        Assert.Empty(model.Prompts);
+        Assert.Equal(due.AddDays(1),(await desk.LayoutAsync()).NextDue);
+        Assert.True(await desk.SetControlsAsync(new(Revision:1)));
+        await desk.RunDueAsync(due.AddDays(1),default);
+        Assert.Contains("Month to date",(await desk.Briefs.SingleAsync()).Body);
+    }
+
     [Theory]
     [InlineData(30)]
     [InlineData(90)]

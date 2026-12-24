@@ -79,7 +79,9 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[Sales Director](docs/sales.md#sales-director)** ranks opportunities, flags stalled deals, recommends business-day follow-ups and prepares personalised email drafts for approval. [Sample dashboard](docs/assets/sales-director.jpg) · [Sales MCP workflow](docs/MCP.md#sales-director)
 
-The [MCP guide](docs/MCP.md) covers all 47 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
+**[CEO overview](docs/executive.md#ceo-overview)** brings monthly targets, approval links, risks, operating estimates and automation pauses together for administrators. Use the Marketing to Sales template to coordinate private drafts. [Example dashboard](docs/assets/ceo.jpg) · [MCP guide for executives](docs/MCP.md#ceo-overview)
+
+The [MCP guide](docs/MCP.md) covers all 48 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -166,8 +168,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 134 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **280** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 140 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **286** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

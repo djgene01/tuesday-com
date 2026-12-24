@@ -118,7 +118,7 @@ public sealed class ExecutiveReport(DateOnly today, int days)
     });
 }
 
-public sealed class ExecutiveDesk(TuesdayDbContext db, ITenantContext tenant, HermesExperts hermes)
+public sealed partial class ExecutiveDesk(TuesdayDbContext db, ITenantContext tenant, HermesExperts hermes)
 {
     public static readonly Dictionary<string, string> Widgets = new()
     {
@@ -229,7 +229,7 @@ public sealed class ExecutiveDesk(TuesdayDbContext db, ITenantContext tenant, He
         if (!Admin) layout.DailyTime = null;
         layout.Advance(now);
         await db.SaveChangesAsync(ct); // Claim this occurrence using the NextDue concurrency token.
-        if (layout.DailyTime == null || await GenerateAsync(layout.Days, true, ct)) return;
+        if (layout.DailyTime == null || (await CompanyControls.ReadAsync(db)).HoldBriefs || await GenerateAsync(layout.Days, true, ct)) return;
         db.Add(Notification.Create(layout.TenantId, layout.OwnerId, NotificationKind.Automation,
             "Management briefing unavailable", "Check Hermes and retry from the command centre.", "/executive"));
         await db.SaveChangesAsync(ct);
@@ -239,6 +239,7 @@ public sealed class ExecutiveDesk(TuesdayDbContext db, ITenantContext tenant, He
     {
         if (!Admin || !hermes.Ready || !Window(days)) return false;
         var report = await ReportAsync(days);
+        var company = await CeoAsync(report);
         var figures = report.Figures();
         string body;
         try
@@ -246,11 +247,13 @@ public sealed class ExecutiveDesk(TuesdayDbContext db, ITenantContext tenant, He
             var advice = await hermes.DraftAsync("Executive Assistant",
                 "The financial summary is already written. Write two short, specific recommendations. Prioritise overdue customer follow-ups and overspent marketing campaigns when flagged. " +
                 "Use only supplied conditions. Never invent expiring leads or approved deals. No recap, numbers, dates, deadlines, amounts, headings, assumptions or markdown. Under fifty words.",
-                [], ct, report.Signals());
+                [], ct, new { business = report.Signals(), company.BehindRevenue, company.BehindPosts,
+                    salesStalled = company.Stalled > 0, marketingDecline = company.Declining > 0,
+                    overActivityBudget = company.EstimatedCost > company.Controls.Budget });
             if (System.Text.RegularExpressions.Regex.IsMatch(advice,
                 @"[0-9$€£¥₹]|\b(ZAR|USD|EUR|GBP|dollars?|euros?|hours?|days?|weeks?|months?|deadlines?|tomorrow|yesterday)\b",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
-            body = report.Summary() + "\n\nHermes recommendations\n" + advice.Trim();
+            body = report.Summary() + "\n\n" + company.Summary() + "\n\nHermes recommendations\n" + advice.Trim();
         }
         catch (Exception e) when (e is InvalidOperationException or JsonException or HttpRequestException or OperationCanceledException or FormatException)
         { return false; }

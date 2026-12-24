@@ -101,6 +101,24 @@ public sealed class IntegrationHubTests : IDisposable
     }
 
     [Fact]
+    public async Task CompanyPauseBlocksDateAssignmentAndFollowUpDrafts()
+    {
+        await LeadCapture.CaptureAsync(db,caller,Lead());
+        var deal = await desk.Deals.SingleAsync();
+        deal.FollowUp = null;
+        var controls = new ExecutiveDesk(db,caller,new HermesExperts(http,config,caller));
+        Assert.True(await controls.SetControlsAsync(new(HoldFollowUps:true)));
+        Assert.True(await desk.SaveRuleAsync(new RuleInput { Enabled = true, FillDates = true }));
+        Assert.Equal(0,await desk.PrepareDueAsync());
+        Assert.Null(deal.FollowUp);
+        deal.FollowUp = SalesBook.Today;
+        await db.SaveChangesAsync();
+        Assert.Equal(0,await desk.PrepareDueAsync());
+        Assert.True(await controls.SetControlsAsync(new(Revision:1)));
+        Assert.Equal(1,await desk.PrepareDueAsync());
+    }
+
+    [Fact]
     public async Task AutomaticFollowDatesAreOptInAndPreserveExistingDates()
     {
         await LeadCapture.CaptureAsync(db,caller,Lead());

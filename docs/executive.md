@@ -26,3 +26,17 @@ Use the [dedicated Hermes profile](phase-3.md). Tuesday calculates and stores th
 The existing 30-second worker checks configured tenants and rechecks admin membership before scheduled generation. It claims a due occurrence by advancing the next run using optimistic concurrency. Missed days coalesce. An interruption after claiming can skip a briefing. Use the manual button to retry. A role downgrade disables the schedule on the next due check.
 
 Run `./scripts/test-portal.ps1` for the automated suite. The browser pilot uses temporary PostgreSQL and Redis, synthetic records and a local Hermes gateway with toolsets disabled.
+
+## CEO overview
+
+Open **Command centre → CEO overview** as a tenant administrator. [Example with simulated data](assets/ceo.jpg). The first five inbox links open requests in their source workspaces. The full inbox includes outbound requests, internal creative reviews and the current admin’s private expert drafts. Partner assignments remain separate.
+
+**Targets & controls** saves shared calendar-month targets in SAST. The dashboard counts booked won revenue by close date and accepted Facebook, Instagram and LinkedIn deliveries by decision date. Reopening a deal changes its contribution. A pace warning appears when progress is below the proportion of fully elapsed days this month. Personal rolling targets remain under Customise.
+
+**Agent activity** aggregates expert and image jobs by start date, with custom expert names grouped together. Saved executive briefings count by creation date. The estimate uses completed text drafts plus saved briefings at the text rate, and ready images at the image rate. A missing applicable rate leaves the total unknown. Setting zero explicitly means no unit charge. Direct caption and email generation, failed calls, subscriptions and hosting are excluded. The budget is an alert threshold. Check provider invoices for actual charges.
+
+**Automation controls** apply across the tenant. Pausing recurring plans or scheduled executive briefings skips occurrences during worker checks. Pausing automatic sales follow-ups stops date assignment and template drafting. Due sales work is reconsidered on resume. Manual work and previously queued jobs can still run. Manage delegated publishing separately in Agent publishing. Portal schedules and collection feeds retain their own controls.
+
+**Daily briefing** uses each admin’s saved schedule and personal window. The written summary adds company results and priorities. Only status flags are sent to the executive model. Approval still takes place in the original workspace.
+
+**Marketing to Sales** previews a manual Marketing Director template. Saving replaces the current Marketing Director mission and cadence. Check the selected context and cadence before saving. The Sales Director receives the resulting draft before approval and prepares a separate private response. The original context is not passed separately. The draft itself may include details from that context. Neither expert sends customer messages.

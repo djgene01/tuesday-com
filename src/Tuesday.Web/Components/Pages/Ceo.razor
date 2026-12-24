@@ -1,0 +1,180 @@
+@page "/executive/ceo"
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ExecutiveDesk Desk
+@inject NavigationManager Nav
+
+<PageTitle>CEO overview · Tuesday</PageTitle>
+<div class="hub">
+@if (company is { } c && report is { } r)
+{
+    var policy = c.Controls;
+    <header>
+        <div><small>EXECUTIVE · @c.Today.ToString("dd MMM yyyy") · SAST</small><h1>CEO overview</h1></div>
+        <div class="actions">
+            <a class="outline" href="/executive">Command centre</a>
+            <a class="outline" href="/executive?view=approvals">Approval inbox · @r.Pending</a>
+        </div>
+    </header>
+    <nav>
+        <a class="@(View == null ? "selected" : "")" href="/executive/ceo">Today</a>
+        <a class="@(View == "activity" ? "selected" : "")" href="/executive/ceo?view=activity">Agent activity</a>
+        <a class="@(View == "controls" ? "selected" : "")" href="/executive/ceo?view=controls">Targets &amp; controls</a>
+    </nav>
+    @if (error != null) { <article role="alert">@error</article> }
+    @if (Saved) { <p role="status">Company settings saved.</p> }
+    <div class="metrics">
+        <article><p>Won · @c.Today.ToString("MMMM")</p><strong>@Money(c.Revenue)</strong><p>@Progress(c.Revenue,policy.Revenue,true)</p></article>
+        <article><p>Accepted social posts</p><strong>@c.Posts</strong><p>@Progress(c.Posts,policy.Posts,false)</p></article>
+        <article><p>Decisions waiting</p><strong>@r.Pending</strong><p>@r.PendingPosts deliveries · @r.PendingCreative creative · @r.PendingDrafts expert</p></article>
+        <article><p>Estimated activity cost</p><strong>@(c.EstimatedCost is decimal cost ? Money(cost) : "—")</strong><p>@(c.EstimatedCost == null ? "Set unit rates in controls" : Progress(c.EstimatedCost.Value,policy.Budget,true))</p></article>
+    </div>
+    @if (View == "controls")
+    {
+        <EditForm Model="model" FormName="company" method="post" OnSubmit="Save">
+            <input type="hidden" name="revision" value="@policy.Revision" />
+            <div class="split">
+                <article>
+                    <h2>Monthly company targets</h2>
+                    <p>Recurring calendar-month targets apply across the company. Leave a field blank to clear it. Your personal reporting window stays unchanged.</p>
+                    <label>Won revenue · ZAR<input type="number" name="revenue" min="0.01" step="0.01" value="@Number(policy.Revenue)" /></label>
+                    <label>Accepted social posts<input type="number" name="posts" min="1" max="1000000" value="@policy.Posts" /></label>
+                    <h2>Activity estimates · ZAR</h2>
+                    <label>Per completed expert draft or brief<input name="textRate" type="number" step="0.01" min="0" value="@Number(policy.TextRate)" /></label>
+                    <label>Per completed image<input name="imageRate" type="number" step="0.01" min="0" value="@Number(policy.ImageRate)" /></label>
+                    <label>Monthly budget alert<input name="budget" type="number" min="0.01" step="0.01" value="@Number(policy.Budget)" /></label>
+                    <p>Current rates apply to the whole month. The alert does not limit spending.</p>
+                </article>
+                <article>
+                    <h2>Company automation</h2>
+                    <p>Checked controls pause new automatic work for everyone. Work already queued or running can finish. Manual requests remain available.</p>
+                    <label><input type="checkbox" name="plans" checked="@policy.HoldPlans" /> Pause recurring expert plans</label>
+                    <label><input type="checkbox" name="follow" checked="@policy.HoldFollowUps" /> Pause automatic follow-up dates and drafts</label>
+                    <label><input type="checkbox" name="briefs" checked="@policy.HoldBriefs" /> Pause daily executive briefings</label>
+                    <p>Recurring occurrences skipped during a pause are not replayed. Due sales follow-ups are reconsidered on resume.</p>
+                    <button class="primary">Save company settings</button>
+                    <div class="line"><h2>Agent publishing</h2>
+                        <p>@(c.PublishingPaused ? "Company pause active" : "Individual channel grants apply") · @c.Scheduled scheduled posts</p>
+                        <a href="/integrations/publishing">Manage publishing pause and grants →</a>
+                        <p>Portal-approved schedules and analytics collection have separate controls.</p>
+                        <a href="/integrations?view=outbox&upcoming=true">Review schedules →</a>
+                    </div>
+                </article>
+            </div>
+        </EditForm>
+    }
+    else if (View == "activity")
+    {
+        <div class="split">
+            <article>
+                <h2>Company activity · @c.Today.ToString("MMMM")</h2>
+                @foreach (var row in c.Activity)
+                {
+                    <div class="sum"><b>@row.Kind</b><span>@row.Completed completed</span></div>
+                    @if (row.Kind != "Executive briefs") { <p>@row.Failed failed this month · @row.Waiting queued or running now</p> }
+                }
+                @if (c.ByRole.Length > 0)
+                {
+                    <h2>Expert activity</h2>
+                    @foreach (var role in c.ByRole)
+                    {
+                        <div class="sum"><b>@role.Kind</b><span>@role.Completed completed · @role.Failed failed</span></div>
+                    }
+                }
+                <p>Expert and image jobs are grouped by start date. Only saved executive briefs are counted. Drafts and prompts stay private.</p>
+                <a href="/agents?view=history">My expert history →</a>
+            </article>
+            <article>
+                <h2>Operating estimate</h2>
+                <div class="sum">Text unit rate <b>@Rate(policy.TextRate)</b></div>
+                <div class="sum">Image unit rate <b>@Rate(policy.ImageRate)</b></div>
+                <p>Estimates use completed jobs and your rates. Provider invoices, failed calls, direct caption and email generation, subscriptions and hosting are excluded.</p>
+                <a href="/executive/ceo?view=controls">Edit rates and budget →</a>
+            </article>
+        </div>
+    }
+    else
+    {
+        <div class="split">
+            <article>
+                <small>COMPANY PRIORITIES</small>
+                <h2>Needs attention · @c.Risks.Count</h2>
+                @if (c.Risks.Count == 0) { <p>No current flags from the available records.</p> }
+                @foreach (var risk in c.Risks)
+                {
+                    <div class="line"><b>@risk.Title</b><br /><a href="@risk.Url">@risk.Action →</a></div>
+                }
+                <p>Target pace uses elapsed calendar days. Campaign budget checks cover campaigns active in the last 30 days.</p>
+            </article>
+            <article>
+                <small>APPROVAL INBOX</small>
+                <h2>Decisions · @r.Pending</h2>
+                @if (r.Pending == 0) { <p>No internal reviews waiting.</p> }
+                @foreach (var decision in r.Decisions.Take(5))
+                { <a class="sum" href="@decision.Url"><b>@decision.Label</b><span>@decision.Kind →</span></a> }
+                <p><a href="/executive?view=approvals">Review all requests →</a></p>
+                <div class="line"><h2>Daily briefing</h2>
+                    <p>@(policy.HoldBriefs ? "Company pause active" : daily == null ? "Your schedule is off" : $"Daily at {daily:HH:mm} SAST")</p>
+                    <a href="/executive?view=briefs">Read or generate →</a> · <a href="/executive?view=settings">Set briefing time →</a>
+                </div>
+            </article>
+            <article>
+                <small>DEPARTMENT HANDOFF</small>
+                <h2>Marketing to sales</h2>
+                <p>@CeoReport.Count(c.Declining,"declining campaign channel") · @CeoReport.Count(c.Stalled,"stalled deal")</p>
+                <p>Have Marketing Director prepare a campaign brief. Sales Director receives the draft and proposes qualification questions and outreach. Both drafts stay private for review.</p>
+                <a class="primary" href="/agents?role=Marketing%20Director&view=handoff">Review handoff template →</a>
+                <p><a href="/marketing?view=intelligence">Marketing intelligence</a> · <a href="/sales/director">Sales Director</a></p>
+            </article>
+            <article>
+                <small>AUTOMATION</small>
+                <h2>Company controls</h2>
+                <div class="sum">Recurring plans <b>@(policy.HoldPlans ? "Paused" : $"{c.ActivePlans} enabled")</b></div>
+                <div class="sum">Automatic sales follow-ups <b>@(policy.HoldFollowUps ? "Paused" : "Rule settings apply")</b></div>
+                <div class="sum">Agent publishing <b>@(c.PublishingPaused ? "Paused" : "Channel grants apply")</b></div>
+                <p><a href="/executive/ceo?view=controls">Manage controls →</a></p>
+            </article>
+        </div>
+    }
+}
+</div>
+@code {
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private ExecutiveReport? report;
+    private CeoReport? company;
+    private TimeOnly? daily;
+    private string? error;
+    private static string Money(decimal value) => $"R{value:N2}";
+    private static string Rate(decimal? value) => value.HasValue ? Money(value.Value) : "Unset";
+    private static string? Number(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
+    private static string Progress(decimal value,decimal? target,bool money) => target is > 0
+        ? $"{100m*value/target:0.#}% of {(money ? Money(target.Value) : Number(target))}" : "No monthly target";
+    protected override async Task OnInitializedAsync()
+    {
+        report = await Desk.ReportAsync(30,1);
+        company = await Desk.CeoAsync(report);
+        daily = (await Desk.LayoutAsync()).DailyTime;
+    }
+    private async Task Save()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        decimal? Read(string name) => string.IsNullOrWhiteSpace(form[name]) ? null :
+            decimal.TryParse(form[name],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var value) ? value : -1;
+        int? posts = string.IsNullOrWhiteSpace(form["posts"]) ? null :
+            int.TryParse(form["posts"],out var count) ? count : -1;
+        try
+        {
+            if (int.TryParse(form["revision"],out var revision) && await Desk.SetControlsAsync(new(
+                Read("revenue"),posts,Read("textRate"),Read("imageRate"),Read("budget"),
+                form["plans"] == "on",form["follow"] == "on",form["briefs"] == "on",revision)))
+            { Nav.NavigateTo("/executive/ceo?view=controls&saved=true"); return; }
+        }
+        catch (DbUpdateException) { }
+        error = "Check the values or refresh to load the latest company settings.";
+    }
+}
