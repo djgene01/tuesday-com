@@ -1,4 +1,4 @@
-﻿@page "/integrations"
+@page "/integrations"
 @using Microsoft.EntityFrameworkCore
 @using Tuesday.Domain.Workspaces
 @using Tuesday.Application.Tenancy
@@ -15,7 +15,7 @@
     <header>
         <div><div class="eyebrow">WORKSPACE <span>/</span> CONNECTIONS</div><h1>Integrations</h1></div>
         <div class="actions"><a class="btn" href="/agents">✦ AI experts</a>
-            @if (Desk.Admin) { <a class="btn" href="/account/tokens#mcp" data-enhance-nav="false">Connect MCP</a><a class="btn" href="/integrations/settings">Manage connections</a> }
+            @if (Desk.Admin) { <a class="btn" href="/account/tokens?setup=mcp#mcp" data-enhance-nav="false">Connect MCP</a><a class="btn" href="/integrations/settings">Setup guide</a> }
             <a class="btn compose" href="/integrations?view=compose">＋ Prepare delivery</a></div>
     </header>
     <nav aria-label="Integrations">
@@ -164,11 +164,22 @@
     }
     else
     {
+        @if (Desk.Admin && pending == 0)
+        {
+            <div class="banner">
+                <div><div class="eyebrow">CONNECTION SETUP</div><h2>What would you like to connect?</h2>
+                    <p>Choose a service to see what you need, where to find it and how to get started.</p></div>
+                <a class="btn" href="/integrations/settings">Choose a service →</a>
+            </div>
+        }
+        else
+        {
         <div class="banner">
             <div><div class="eyebrow">DELIVERY QUEUE</div><h2>@pending @(pending == 1 ? "request needs" : "requests need") approval</h2>
                 <p>Every outgoing message and public post requires an administrator’s approval.</p></div>
             <a class="btn" href="/integrations?view=outbox&waiting=true">Review outbox →</a>
         </div>
+        }
         <div class="sectionTop"><h2>Channels</h2><span>@choices.Count(c => c.Enabled) of 6 enabled</span></div>
         <div class="channelGrid">
             @foreach (var c in choices)
@@ -179,8 +190,12 @@
                     <div class="account">@(c.Account == "" ? "No account configured" : c.Account)</div>
                     @DraftLink(c.Channel)
                     <div class="actions">
-                        @if (Desk.Admin) { <a href="/integrations/settings?provider=@c.Channel">Settings</a> }
-                        <a class="btn" href="@Compose(c.Channel)">Prepare →</a>
+                        @if (Desk.Admin)
+                        {
+                            <a class="@(c.Enabled ? "" : "btn compose")" href="/integrations/settings?provider=@c.Channel">@(c.Enabled ? "Manage" : c.Account == "" ? "Connect →" : "Set up delivery →")</a>
+                        }
+                        @if (c.Account != "") { <a class="btn" href="@Compose(c.Channel)">Prepare →</a> }
+                        else if (!Desk.Admin) { <span>Ask an administrator to connect this channel.</span> }
                     </div>
                 </section>
             }

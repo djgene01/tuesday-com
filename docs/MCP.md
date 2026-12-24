@@ -4,11 +4,17 @@ Tuesday hosts a [Streamable HTTP MCP server](https://modelcontextprotocol.io/spe
 
 ## Three steps
 
-1. As an administrator, open **Integrations → Connect MCP** or visit `/account/tokens#mcp`. Choose **MCP · Read only** for reporting or **MCP · Manage** to create and update records. Name the token for the client and select **Create token**. Copy it once into the client's private secret store.
+1. As an administrator, open **Integrations → Connect MCP** or visit `/account/tokens?setup=mcp#mcp`. Choose **MCP · Read only** for reporting or **MCP · Manage** to create and update records. Name the token for the client and select **Create token**. Copy it once into the client's private secret store.
 2. Add a server named `tuesday`. Use **Streamable HTTP**, the URL shown on the page and Bearer authentication. For a client asking for a raw header, set `Authorization` to `Bearer <token>`. Use HTTPS. Keep the token out of chat, URLs, source control and logs.
 3. Reload the client and ask it to **Run tuesday_overview and tuesday_list_agents. Summarise overdue work, pending approvals and which agents are available. Make no changes.**
 
 Issue one token per client. Access follows the issuing admin's current company membership. Both modes can read sensitive company data and that user's private drafts. Management can also change records, schedule work and incur provider costs. Revoke under **API tokens** to block subsequent calls. Revoking a token does not cancel schedules it already created. Pause those separately.
+
+### Codex as the main client
+
+Under **Codex setup**, copy the configuration into your existing Codex settings. Set the named environment variable to the full token without quotes or the word Bearer, then restart Codex. If Tuesday is already installed, update the existing entry. The [Codex MCP guide](https://developers.openai.com/codex/mcp/) explains how the client reads its token.
+
+For a 401, check that the full token begins with `tmr_` or `tmw_`, that it is active, and that the variable name matches the client settings. A REST key starting with `tue_` or a shortened prefix from the list will fail.
 
 ### Hermes as the main client
 

@@ -1,0 +1,48 @@
+<div class="setup-guide">
+    <h3>Before you start</h3>
+    <p>@Guide.Start</p>
+    <details>
+        <summary>Where do I get access?</summary>
+        <ol>
+            <li>@Guide.Account</li>
+            <li>@Guide.Permission</li>
+            <li>@(Provider is "Gmail" or "Outlook"
+                ? "Ask the app administrator for an access token or all three refresh credentials. A mailbox password won’t work."
+                : "Ask the app administrator for the supported API version and an access token for that account. Paste just the token, without the word Bearer.")</li>
+        </ol>
+        <a href="@Guide.Link" target="_blank" rel="noopener noreferrer">@Provider setup reference ↗</a>
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Provider { get; set; } = "";
+    private record Instructions(string Start, string Account, string Permission, string Link);
+    private Instructions Guide => Provider switch
+    {
+        "Gmail" => new("Have your Gmail address ready. You can save the address now and add sending access later.",
+            "In Google Cloud, select the project for the mailbox integration, enable the Gmail API and configure an OAuth client.",
+            "Have the sender approve gmail.send for that client. For refresh credentials request offline access.",
+            "https://developers.google.com/identity/protocols/oauth2/web-server"),
+        "Outlook" => new("Use the address of the Microsoft 365 mailbox that will send the email. You can start with drafts.",
+            "In Microsoft Entra, open App registrations and select or register the application for this mailbox.",
+            "Add the Microsoft Graph delegated Mail.Send permission and have the sender grant consent. Request offline_access for refresh credentials.",
+            "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"),
+        "WhatsApp" => new("Get the phone number ID and Graph API version from your Meta app. Use the ID rather than the number customers dial.",
+            "Open your app in Meta for Developers. Under WhatsApp, find API Setup and select the sending number. Copy its phone number ID.",
+            "Request whatsapp_business_messaging access for that number. Tuesday supports replies within the customer service window.",
+            "https://www.postman.com/meta/whatsapp-business-platform/request/8gvd47s/send-text-message"),
+        "Facebook" => new("Have the numeric Facebook Page ID and the Graph API version used by your Meta app ready.",
+            "Open the Page you manage and find the Page ID under About or in your business settings.",
+            "Ask your Meta app administrator for a Page access token with pages_manage_posts for this Page.",
+            "https://developers.facebook.com/docs/graph-api/reference/page/feed/"),
+        "Instagram" => new("Use a professional Instagram account linked to a Facebook Page. You’ll need its numeric ID and your Graph API version.",
+            "Ask the Meta app administrator for the linked Instagram professional account ID. The Page ID and your @handle won’t work here.",
+            "Use the Facebook Login integration with Instagram publishing permission for the linked account.",
+            "https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing/"),
+        "LinkedIn" => new("Choose the profile or organisation that will appear as the author. Get its author URN and API month from your LinkedIn app administrator.",
+            "Use the full author identifier, including urn:li:person: or urn:li:organization: and the ID. A public profile URL won’t work.",
+            "Request w_member_social for a personal post or w_organization_social and permission to publish for the organisation.",
+            "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api"),
+        _ => throw new ArgumentOutOfRangeException(nameof(Provider))
+    };
+}

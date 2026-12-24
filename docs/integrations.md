@@ -1,12 +1,12 @@
-﻿# Phase 8 · Integrations and automation
+# Phase 8 · Integrations and automation
 
 Apply the IntegrationHub and SiteConnections migrations using the normal deployment process. Single-host SQLite creates the settings table on startup. Open **Integrations** in the sidebar or mobile account menu. Members can prepare requests and see their own outbox. Admins can configure connections, see the team queue, configure follow-up rules and approve deliveries, including their own requests. Guests and viewers have no access.
 
 ## Connect one account per channel and tenant
 
-Open **Integrations → Manage connections** at `/integrations/settings` over HTTPS. Select a channel. Enter an account and API version where required. Obtain the appropriate credential through your provider and its consent process. For mail, choose either an access token or an OAuth refresh grant. Tuesday does not start browser OAuth or sync inboxes.
+Open **Integrations → Setup guide** at `/integrations/settings` over HTTPS. Choose a task and select a service. For a delivery channel, expand **Where do I get access?** for the required permissions and provider instructions. Enter the sending account and API version where required. Obtain the appropriate credential through your provider and its consent process. For mail, choose either an access token or an OAuth refresh grant. Tuesday does not start browser OAuth or sync inboxes.
 
-**Check fields** validates local formats only. Re-enter secrets after checking. **Save settings** applies the change immediately. For draft-only use leave delivery disabled. To rotate credentials, replace the relevant secret fields. Blank secrets retain the saved values for the same account and credential type. A changed account requires new credentials. **Pause connection** keeps credentials. **Disconnect and clear settings** removes the site copy without reactivating a deployment default. Revoke the original token with the provider separately.
+**Check fields** validates formats without contacting the provider or saving. With JavaScript enabled, your entries stay in the form. If the page reloads, re-enter any unsaved secrets. **Save settings** applies the change immediately. For draft-only use leave delivery disabled. To rotate credentials, replace the relevant secret fields. Blank secrets retain the saved values for the same account and credential type. A changed account requires new credentials. **Pause connection** keeps credentials. **Disconnect and clear settings** removes the site copy without reactivating a deployment default. Revoke the original token with the provider separately.
 
 The first save creates a tenant override, including any retained deployment credentials. Later changes to server defaults do not affect that override. Site values are encrypted with ASP.NET Core Data Protection and scoped by tenant and provider. Protect the database, backups and key ring together. A database administrator with the key ring may be able to recover them. Audit records contain actions and revisions rather than credentials. A previous app version ignores these overrides and uses deployment defaults, so check those before rollback.
 
@@ -42,7 +42,7 @@ Set Version to the version enabled for your application, for example v25.0 for G
 
 ## Website enquiries
 
-Open **Manage connections → Lead capture**. Choose a current administrator as owner, provide a unique high-entropy secret of at least 32 characters and enable capture. The equivalent server defaults use the Leads prefix with Enabled, Owner and Key. Submit from a server over HTTPS to the endpoint shown under Automations. Use a separate secret per tenant. Keep the bearer key out of public forms and send no user cookies. In a reverse-proxy setup, ensure Tuesday receives the original HTTPS scheme from a trusted proxy.
+Open **Setup guide → Lead capture**. Choose a current administrator as owner, provide a unique high-entropy secret of at least 32 characters and enable capture. The equivalent server defaults use the Leads prefix with Enabled, Owner and Key. Submit from a server over HTTPS to the endpoint shown under Automations. Use a separate secret per tenant. Keep the bearer key out of public forms and send no user cookies. In a reverse-proxy setup, ensure Tuesday receives the original HTTPS scheme from a trusted proxy.
 
 ```http
 POST /integrations/leads/<tenant-guid>
@@ -60,7 +60,7 @@ Send a Content-Length of at most 16 KiB. The endpoint has a separate process-wid
 2. For manual email, use **Prepare delivery**, the link on an open deal or a saved Sales expert draft. Remove internal analysis before queuing. Only one recipient is supported. For WhatsApp, verify opt-in and an active customer service window before sending a text reply. The confirmation is manual. Tuesday cannot check inbound timestamps and does not send templates. See [WhatsApp messaging policy](https://business.whatsapp.com/policy).
 3. For public posts, approve the copy in Marketing first. Select **Prepare external post**. Facebook and LinkedIn use text only. Instagram uses the approved caption and a public HTTPS JPEG URL provided separately. Use a stable URL with no query string and verify the exact image before approval. Tuesday does not publish private attachments. The provider fetches the URL at send time.
 4. Open **Outbox**, inspect the account, recipient and body, then approve or cancel. Approval attempts delivery immediately. A change to the account, deal revision, contact email or approved creative can block sending. Create a fresh request after cancellation. Only the selected text, destination and applicable media URL are sent to the provider. Messages and review history persist in the tenant database.
-5. **Accepted** means a successful provider HTTP response. Verify publication externally before marking a creative published in Marketing. For **Sending** after an interruption or **Uncertain**, reconcile with the provider before making another request. There is no automatic retry. **Rejected** requires correction and a new approval. To stop new external deliveries, pause the channel under **Manage connections**.
+5. **Accepted** means a successful provider HTTP response. Verify publication externally before marking a creative published in Marketing. For **Sending** after an interruption or **Uncertain**, reconcile with the provider before making another request. There is no automatic retry. **Rejected** requires correction and a new approval. To stop new external deliveries, pause the channel under **Setup guide**.
 
 ## Verification
 

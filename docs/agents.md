@@ -1,4 +1,4 @@
-﻿# Phase 7 · Autonomous AI experts
+# Phase 7 · Autonomous AI experts
 
 Choose **Experts** in the sidebar to open `/agents`. Admins and members each have a private team per tenant. Partners using guest accounts and viewers cannot access the control centre. **Ask an expert** opens the existing one-off conversation desk.
 
@@ -6,7 +6,7 @@ Choose **Experts** in the sidebar to open `/agents`. Admins and members each hav
 
 Open **Experts → Hermes agents & models** at `/agents/hermes`. Create a private agent with a name, instructions and a model. Select **Open** to give it a brief. Use **Edit** to change its model or instructions. Choose a built-in expert to give it its own model. Profiles are private to the current user and company. Changing a profile affects subsequent runs, including previously scheduled briefs that have not started. Custom agents can receive one-off and scheduled conversation briefs. Recurring plans and the campaign, pipeline and creative permissions remain on the five built-in specialists.
 
-The green connection indicator means the private service answered. Provisioning profiles is independent of inference billing. To enable company drafts, an administrator opens **Integrations → Manage connections → Hermes**, enters a [dedicated Nous inference key](https://portal.nousresearch.com/docs/models-and-api), chooses a test model and selects **Test and save key**. This sends one short request to the provider. Use a key with a spending limit.
+The green connection indicator means the private service answered. Provisioning profiles is independent of inference billing. To enable company drafts, an administrator opens **Integrations → Setup guide → Hermes**, enters a [dedicated Nous inference key](https://portal.nousresearch.com/docs/models-and-api), chooses a test model and selects **Test and save key**. This sends one short request to the provider. Use a key with a spending limit.
 
 For personal use an admin can [connect a ChatGPT subscription](integrations.md#personal-chatgpt-subscription). Open **Edit** or **Choose model**, select a model in the **ChatGPT subscription** group and save. Run a short synthetic brief to verify access. Unassigned experts continue to use the default Nous model. Your plan can restrict individual models.
 

@@ -18,7 +18,7 @@
 
 Plan a campaign, review copy with a partner, record a customer enquiry and track the deal through to a win. The **Command centre** brings revenue, forecast, campaign returns and pending approvals together for administrators.
 
-The screenshots use fictional accounts and sample figures from an HR for I.T walkthrough. The example company and deals are separate from the standard development seed. [See all 24 screenshots, including mobile views →](docs/screenshots.md)
+The screenshots use fictional accounts and sample figures from an HR for I.T walkthrough. The example company and deals are separate from the standard development seed. [See all 26 screenshots, including mobile views →](docs/screenshots.md)
 
 ## Product tour
 
@@ -57,7 +57,7 @@ Sharing a campaign, granting access to a board and assigning a review are separa
 
 Choose **Experts** to configure a Marketing Director, Sales Director, Social Media Manager, Brand Guardian or Executive Assistant. Give each a mission, choose the information it can read and run it manually, daily or weekly. Scheduled work uses South African time. Review drafts before adding them to an internal board or adapting them in Creative studio.
 
-- **Company provider** — on a managed installation, an admin can test a Nous key under **Integrations → Manage connections → Hermes**.
+- **Company provider** — on a managed installation, an admin can test a Nous key under **Integrations → Setup guide → Hermes**.
 - **Personal ChatGPT subscription** — an admin can open **Integrations → ChatGPT subscription**, approve the device code on OpenAI’s site and return to **Check connection**. Under **Agents & models**, choose a subscription model for each agent that should use it. Other users cannot use that connection. Model access and usage limits depend on the account.
 - **Data access** — the managed bridge checks that tools are disabled. Selected briefs and permitted context are sent to the configured provider. Use synthetic data for a first run.
 
@@ -65,13 +65,13 @@ Choose **Experts** to configure a Marketing Director, Sales Director, Social Med
 
 ## Connect your main agent
 
-Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a ready-to-use Hermes configuration. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
+Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a configuration for Codex or Hermes. MCP and REST tokens have separate creation forms. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
 
 The [MCP guide](docs/MCP.md) covers all 34 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
-Admins configure accounts in **Integrations → Manage connections**. Each channel needs its own credentials, provider permissions and delivery setting.
+Admins can choose from 11 services in [**Integrations → Setup guide**](docs/screenshots.md#connections-and-delivery). Open a service for setup instructions, permission requirements and next steps. Each channel needs its own credentials, provider permissions and delivery setting.
 
 | Workflow | How it works |
 | --- | --- |
@@ -154,8 +154,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 76 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **222** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 80 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **226** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

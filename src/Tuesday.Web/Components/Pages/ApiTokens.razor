@@ -15,52 +15,42 @@
 
 <PageTitle>API tokens — Tuesday.com</PageTitle>
 
-<div class="mx-auto max-w-[820px]">
+<div class="mx-auto max-w-[820px] token-setup">
     <PageHeader Title="API tokens" Eyebrow="Your account">
         <Subtitle>
-            A token calls <code class="rounded bg-surface-2 px-1 py-0.5 text-xs text-ink">/api/v1</code> as you.
-            It is shown once, stored hashed, and can be revoked here at any time.
+            A token grants access as you. Copy it when you create it. Revoke it here to stop future requests.
         </Subtitle>
     </PageHeader>
 
     @if (Tenant.Role == TenantRole.Admin)
     {
-        <section class="ui-card p-5 mb-4" id="mcp">
-            <h2 class="ui-card-title">Connect your main agent</h2>
-            <p class="mt-2 text-sm">Choose an MCP token below. Add a Streamable HTTP server named <strong>tuesday</strong> in your agent and use this URL.</p>
-            <div class="mt-3 flex flex-wrap items-center gap-3 rounded bg-surface-2 p-3">
-                <code class="select-all break-all flex-1">@Endpoint</code>
-                <Button Variant="ButtonVariant.Ghost" @onclick="CopyUrl">Copy URL</Button>
-            </div>
-            <p class="mt-3 text-sm">Choose Bearer authentication and store the token in the client’s secret settings. If it asks for a header, use <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-            <p class="mt-3 text-sm">Start with <strong>Run tuesday_overview and list my agents. Tell me what needs attention.</strong></p>
-            <details class="mt-3 text-sm"><summary>Hermes Agent setup</summary>
-                <p>Save TUESDAY_MCP_TOKEN in the main agent’s private environment. Merge this entry into its config.yaml and restart the client. Keep the portal’s drafting agents separate.</p>
-                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@HermesExample</pre>
-                <Button Variant="ButtonVariant.Ghost" @onclick="CopyHermes">Copy Hermes configuration</Button>
-            </details>
-            <details class="mt-3 text-sm"><summary>JSON configuration for other clients</summary>
-                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@Example</pre>
-                <Button Variant="ButtonVariant.Ghost" @onclick="CopyExample">Copy configuration</Button>
-                Store the token as TUESDAY_MCP_TOKEN. Never paste it into a conversation.
-            </details>
-        </section>
+        <div id="mcp" class="token-switch">
+            <a aria-current="@(McpSetup ? "page" : null)" href="/account/tokens?setup=mcp#mcp" data-enhance-nav="false">Connect an agent · MCP</a>
+            <a aria-current="@(!McpSetup ? "page" : null)" href="/account/tokens" data-enhance-nav="false">REST API</a>
+        </div>
     }
     <section class="ui-card p-5" aria-labelledby="new-token-title">
-        <h2 id="new-token-title" class="ui-card-title">Create a token</h2>
+        <h2 id="new-token-title" class="ui-card-title">@(McpSetup ? "1 · Create an MCP token" : "Create a REST API token")</h2>
+        @if (McpSetup)
+        {
+            <p class="mt-2 text-sm">Choose Read only for reports or Manage to update records and run agents. Name the token after the app that will use it.</p>
+        }
+        else if (Tenant.Role == TenantRole.Admin)
+        {
+            <p class="mt-2 text-sm">REST keys work with scripts and API clients. For Codex or Hermes, <a href="/account/tokens?setup=mcp#mcp" data-enhance-nav="false"><strong>create an MCP token instead →</strong></a></p>
+        }
         <form class="mt-3 flex flex-wrap items-start gap-3" @onsubmit="IssueAsync" @onsubmit:preventDefault>
-            @if (Tenant.Role == TenantRole.Admin)
+            @if (McpSetup)
             {
                 <Field Label="Access" For="token-scope">
                     <select class="ui-input" id="token-scope" @bind="_scope">
-                        <option value="api">Standard REST API</option>
                         <option value="read">MCP · Read only</option>
                         <option value="manage">MCP · Manage</option>
                     </select>
                 </Field>
             }
             <Field Label="Token name" For="token-name" Hint="Use a different name for each client." Class="min-w-[14rem] flex-1">
-                <input id="token-name" type="text" @bind="_name" @bind:event="oninput" placeholder="e.g. CI import"
+                <input id="token-name" type="text" @bind="_name" @bind:event="oninput" placeholder="@(McpSetup ? "e.g. Codex on my laptop" : "e.g. CI import")"
                        aria-describedby="@Field.DescribedBy("token-name")" class="ui-input" maxlength="100" />
             </Field>
             <Button Type="submit" Class="sm:mt-5" IconStart="IconName.Plus" Busy="_issuing"
@@ -85,6 +75,46 @@
         <Alert Kind="AlertKind.Error" Class="mt-4">@_error</Alert>
     }
 
+    @if (McpSetup)
+    {
+        <section class="ui-card p-5 mb-4">
+            <h2 class="ui-card-title">2 · Add Tuesday to your agent</h2>
+            <p class="mt-2 text-sm">Copy your new key to your client’s secret settings. Add a Streamable HTTP server named <strong>tuesday</strong> in your agent and use this URL.</p>
+            <div class="mt-3 flex flex-wrap items-center gap-3 rounded bg-surface-2 p-3">
+                <code class="select-all break-all flex-1">@Endpoint</code>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyUrl">Copy URL</Button>
+            </div>
+            <p class="mt-3 text-sm">Choose Bearer authentication. If your client asks for a header, use <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+            <details class="mt-3 text-sm"><summary>Codex setup</summary>
+                <ol>
+                    <li>Store the raw token in a private environment variable called <code>TUESDAY_MCP_TOKEN</code>. On Windows, open Edit environment variables for your account and add a user variable.</li>
+                    <li>In Codex MCP settings, select Streamable HTTP. Use the URL above and enter <code>TUESDAY_MCP_TOKEN</code> as the bearer token variable name. For manual setup, merge this section into <code>~/.codex/config.toml</code>.</li>
+                    <li>If Tuesday is already installed, update the existing variable or change its name in the settings. Avoid duplicate server entries. Fully quit and reopen Codex.</li>
+                </ol>
+                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@CodexExample</pre>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyCodex">Copy Codex configuration</Button>
+            </details>
+            <details class="mt-3 text-sm"><summary>Hermes Agent setup</summary>
+                <p>Save TUESDAY_MCP_TOKEN in the main agent’s private environment. Merge this entry into its config.yaml and restart the client. Keep the portal’s drafting agents separate.</p>
+                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@HermesExample</pre>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyHermes">Copy Hermes configuration</Button>
+            </details>
+            <details class="mt-3 text-sm"><summary>JSON configuration for other clients</summary>
+                <pre class="overflow-auto rounded bg-surface-2 p-3 mt-2">@Example</pre>
+                <Button Variant="ButtonVariant.Ghost" @onclick="CopyExample">Copy configuration</Button>
+                Store the token as TUESDAY_MCP_TOKEN. Never paste it into a conversation.
+            </details>
+        </section>
+        <section class="ui-card p-5">
+            <h2 class="ui-card-title">3 · Check your connection</h2>
+            <p class="mt-2 text-sm">Ask your agent to run this read-only check. It should return a summary of your workspace.</p>
+            <p class="mt-2 text-sm"><strong>@TestPrompt</strong></p>
+            <Button Variant="ButtonVariant.Ghost" @onclick="CopyPrompt">Copy test prompt</Button>
+            <details class="mt-3 text-sm"><summary>Seeing 401 Unauthorized?</summary>
+                <p>Use the full key beginning with <code>tmr_</code> or <code>tmw_</code>. A REST key beginning with <code>tue_</code> or the shortened prefix below won’t work. Remove quotes, spaces and the word Bearer from the variable value. Check that the token is active and restart your client.</p>
+            </details>
+        </section>
+    }
     <section class="mt-6" aria-labelledby="tokens-title">
         <h2 id="tokens-title" class="ui-section-title mb-2">Your tokens</h2>
 
@@ -134,6 +164,11 @@
 </ConfirmDialog>
 
 @code {
+    private bool McpSetup { get; set; }
+    private const string TestPrompt = "Run tuesday_overview and tuesday_list_agents. Summarise my workspace and list available agents. Make no changes.";
+    private Task CopyPrompt() => CopyAsync(TestPrompt);
+    private string CodexExample => "[mcp_servers.tuesday]\nurl = \"" + Endpoint + "\"\nbearer_token_env_var = \"TUESDAY_MCP_TOKEN\"";
+    private Task CopyCodex() => CopyAsync(CodexExample);
     private string HermesExample => "mcp_servers:\n  tuesday:\n    url: \"" + Endpoint +
         "\"\n    headers:\n      Authorization: \"Bearer ${TUESDAY_MCP_TOKEN}\"";
     private Task CopyHermes() => CopyAsync(HermesExample);
@@ -168,7 +203,10 @@
     protected override async Task OnInitializedAsync()
     {
         await Bootstrapper.EnsureResolvedAsync();
-        if (Tenant.Role == TenantRole.Admin && Navigation.Uri.EndsWith("#mcp", StringComparison.Ordinal)) _scope = "read";
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        McpSetup = Tenant.Role == TenantRole.Admin && (uri.Fragment == "#mcp" ||
+            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query).TryGetValue("setup", out var setup) && setup == "mcp");
+        _scope = McpSetup ? "read" : "api";
         await LoadAsync();
     }
 
@@ -179,7 +217,8 @@
 
     private async Task IssueAsync()
     {
-        if (string.IsNullOrWhiteSpace(_name) || _busy)
+        if ((McpSetup ? _scope is not ("read" or "manage") : _scope != "api") ||
+            string.IsNullOrWhiteSpace(_name) || _busy)
         {
             return;
         }

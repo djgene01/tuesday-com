@@ -68,6 +68,12 @@ A campaign brief opens a private conversation. For recurring work, select an exp
 
 The team can prepare a delivery for approval. Administrators manage provider accounts and review the outbox. No external messages were sent for these captures.
 
+| Setup guide | Main agent setup |
+| --- | --- |
+| [![Eleven services grouped by task](assets/connections.png)](assets/connections.png) | [![MCP token choice, Codex configuration and connection check](assets/mcp.png)](assets/mcp.png) |
+
+Open **Integrations → Setup guide** to choose a task. For an agent, use the [MCP instructions](MCP.md) and copy the server URL from your own portal. The screenshot uses a local demo address.
+
 | Delivery channels | Admin connection settings |
 | --- | --- |
 | [![Email, messaging and social channels with setup status](assets/integrations.png)](assets/integrations.png) | [![Channel selector alongside empty Google Workspace credential fields](assets/settings.png)](assets/settings.png) |

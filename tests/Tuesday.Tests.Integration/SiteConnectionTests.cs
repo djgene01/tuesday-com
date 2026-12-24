@@ -68,6 +68,25 @@ public class SiteConnectionTests : IDisposable
         Assert.False(store.Read("Gmail").HasCredential);
     }
 
+    [Theory]
+    [InlineData("tmw_")]
+    [InlineData("tmr_")]
+    [InlineData("tue_")]
+    [InlineData("Bearer ")]
+    public async Task MisplacedCredentialsGetGuidanceWithoutSavingOrEchoing(string prefix)
+    {
+        var credential = prefix + new string('x', 43);
+        var form = Form(("account", "sales@example.com"), ("token", credential), ("enabled", "yes"));
+        foreach (var action in new[] { "check", "save" })
+        {
+            var message = await store.UpdateAsync("Gmail", 0, form, action, default);
+            Assert.Contains(prefix == "Bearer " ? "Remove the word Bearer" : "Tuesday key", message);
+            Assert.DoesNotContain(credential, message);
+        }
+        Assert.Empty(db.IntegrationSettings);
+        Assert.Empty(db.AuditEntries);
+    }
+
     [Fact]
     public async Task AdminOnlyAndScopedToCurrentCompany()
     {

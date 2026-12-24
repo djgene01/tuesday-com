@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
@@ -145,7 +145,13 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         value.Version = ChannelGateway.Mail(channel) ? "" : field("version");
         value.Expert = field("expert");
         if (value.Expert != "" && !HermesExperts.ConversationRoles.Contains(value.Expert)) return "Choose a listed Hermes expert.";
-        if (ChannelGateway.Describe(channel, value).Account == "") return "Check the account identifier and API version.";
+        if (ChannelGateway.Describe(channel, value).Account == "")
+            return channel switch
+            {
+                Channel.Gmail or Channel.Outlook => "Enter the full sending email address, for example sales@example.com.",
+                Channel.LinkedIn => "Check the account URN and the API month. Use urn:li:organization:123 or a person URN and a valid six-digit month such as 202606.",
+                _ => "Enter a numeric ID of 3 to 30 digits and the Graph version used by your app, for example v25.0."
+            };
         var same = current.Account == value.Account;
         if (ChannelGateway.Mail(channel) && field("mode") == "oauth")
         {
@@ -166,6 +172,10 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
             if (same && value.Token == "") value.Token = current.Token;
             if (value.Token == "" && (value.Enabled || current.HasCredential))
                 return "Provide a fresh token for the selected account or credential type.";
+            if (value.Token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                return "Remove the word Bearer and paste only the provider’s access token.";
+            if (Regex.IsMatch(value.Token, @"\A(?:tue|tmr|tmw)_[A-Za-z0-9_-]{43}\z"))
+                return "This looks like a Tuesday key. Use an access token from the sending service instead.";
             if (value.Token != "" && !Valid(value.Token)) return "Check the access token for spaces or invalid characters.";
         }
         return null;

@@ -81,7 +81,15 @@
             </EditForm>
         </section>
         <section class="panel personal-notes">
-            <div class="eyebrow">HOW IT WORKS</div>
+            @if (!Linked)
+            {
+                <div class="eyebrow">SETUP STEPS</div>
+                <ol class="setup-list">
+                    <li>Select Connect ChatGPT and keep this tab open.</li>
+                    <li>Enter your code on OpenAI’s site and approve access.</li>
+                    <li>Return here, select Check connection and choose a subscription model for your agent.</li>
+                </ol>
+            }
             <h3>Only your agents</h3>
             <p>Hermes stores your sign-in on the private server. Other admins, teammates and partners cannot use it.</p>
             <h3>Usage and data</h3>
