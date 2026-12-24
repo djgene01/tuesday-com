@@ -44,7 +44,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
-            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<CustomerDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
+            .AddScoped<ExecutionDesk>().AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<CustomerDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -62,6 +62,23 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     }
 
     [Fact]
+    public async Task ExecutionToolsProtectHandoffsAndRejectStaleUpdates()
+    {
+        var token = await Issue(true);
+        await using var db = CreateDbContext();
+        var desk = new ExecutionDesk(db,tenant);
+        Assert.Null(await desk.Import(new(SalesBook.Today,"Ready",1,[new("Sales Director","Private question")]),default));
+        var item = Assert.Single((await desk.Read(default)).Items);
+        var list = await Rpc(token,"tools/call",new { name = "tuesday_list_execution", arguments = new {} });
+        Assert.Contains(item.Id.ToString(),list.ToString());
+        Assert.DoesNotContain("Private question",list.ToString());
+        var call = new { name = "tuesday_update_execution", arguments = new { id = item.Id, revision = item.Revision, action = "start" } };
+        await Rpc(token,"tools/call",call);
+        Assert.Equal("Doing",Assert.Single((await desk.Read(default)).Items).State);
+        Assert.True((await Rpc(token,"tools/call",call)).GetProperty("result").GetProperty("isError").GetBoolean());
+    }
+
+    [Fact]
     public async Task CatalogueTracksVersionAndTokenScope()
     {
         var read = await Issue(false);
@@ -70,12 +87,13 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         var first = (await Rpc(read,"tools/list",new {})).GetProperty("result");
         Assert.Equal(init.GetProperty("serverInfo").GetProperty("version").GetString(),
             first.GetProperty("_meta").GetProperty("version").GetString());
-        Assert.Equal(30,first.GetProperty("tools").GetArrayLength());
+        Assert.DoesNotContain("tuesday_update_execution",first.ToString());
+        Assert.Equal(31,first.GetProperty("tools").GetArrayLength());
         Assert.Contains("tuesday_knowledge_files",first.ToString());
         Assert.DoesNotContain("tuesday_approve_knowledge",first.ToString());
         var manage = (await Rpc(await Tokens.IssueMcpAsync(company,owner,"Manage",true),"tools/list",new {})).GetProperty("result");
         Assert.Contains("tuesday_approve_knowledge",manage.ToString());
-        Assert.Equal(61,manage.GetProperty("tools").GetArrayLength());
+        Assert.Equal(63,manage.GetProperty("tools").GetArrayLength());
         Assert.Contains("tuesday_save_subscription",manage.ToString());
         Assert.NotEqual(first.GetProperty("_meta").GetProperty("catalog").GetString(),
             manage.GetProperty("_meta").GetProperty("catalog").GetString());

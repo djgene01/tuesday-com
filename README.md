@@ -81,6 +81,8 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[CEO overview](docs/executive.md#ceo-overview)** brings monthly targets, approval links, risks, operating estimates and automation pauses together for administrators. Use the Marketing to Sales template to coordinate private drafts. [Example dashboard](docs/assets/ceo.jpg) · [MCP guide for executives](docs/MCP.md#ceo-overview)
 
+**[Autonomous Execution Engine](docs/execution.md)** turns completed reviews into tasks, tracks deadlines and links your campaign drafts and sales follow-ups. [Sample dashboard](docs/assets/execution.jpg)
+
 **[AI Business Orchestrator](docs/orchestrator.md)** combines director handoffs, live growth findings and an executive briefing. Choose a private manual, daily or Monday review. [Sample briefing](docs/assets/orchestrator.jpg)
 
 **[Financial Director](docs/freedom.md#financial-director)** turns a saved plan into monthly lead, opportunity and customer targets. Optionally share those counts with your private Hermes expert for a weekly action plan. [Sample targets](docs/assets/financial-director.jpg)
@@ -97,7 +99,7 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[Knowledge Hub](docs/knowledge.md)** keeps company facts, pricing, product features, personas, competitor research, brand assets and campaign lessons in one searchable library. Admins control Hermes references and partner sharing separately. Use [Import & monitor](docs/knowledge.md#import--monitor) to track product updates, check pricing and review campaign ideas. [Import screen](docs/assets/knowledge-import.jpg) · [Example library](docs/assets/knowledge.jpg)
 
-The [MCP guide](docs/MCP.md) covers all 61 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
+The [MCP guide](docs/MCP.md) covers all 63 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -180,12 +182,12 @@ dotnet build Tuesday.slnx -c Release
 dotnet test Tuesday.slnx -c Release --no-build
 ```
 
-| Suite | Tests in 0.10.3 | Coverage |
+| Suite | Tests in 0.10.4 | Coverage |
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 185 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **331** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 193 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **339** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

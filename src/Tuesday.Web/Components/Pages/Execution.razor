@@ -1,0 +1,205 @@
+@page "/executive/execution"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@inject ExecutionDesk Desk
+@inject BusinessOrchestrator Orchestrator
+@inject ExecutionActions Actions
+@inject TuesdayDbContext Db
+@inject NavigationManager Nav
+
+<PageTitle>Autonomous Execution Engine · Tuesday</PageTitle>
+@if (plan is { } board)
+{
+    var active = board.Items.Where(x => x.State is "Open" or "Doing").OrderBy(x => x.Due).ToArray();
+    var done = board.Items.Count(x => x.State == "Done");
+    var total = active.Length + done;
+    var imported = ready != null && board.Items.Any(x => x.Day == ready.Day);
+    <div class="hub execution">
+        <header>
+            <div><small>EXECUTIVE · PRIVATE WORKSPACE</small><h1>Autonomous Execution Engine</h1></div>
+            <a class="outline" href="/executive/orchestrator">Business Orchestrator →</a>
+        </header>
+        @if (error != null) { <article role="alert">@error <a href="/executive/execution">Refresh</a></article> }
+        else if (Saved) { <p role="status">Execution plan updated.</p> }
+        <div class="layout">
+            <section>
+                <article class="progress-card">
+                    <small>EXECUTION PROGRESS</small>
+                    <h2>@done of @total tasks complete</h2>
+                    <progress value="@done" max="@Math.Max(1,total)" aria-label="Completed tasks"></progress>
+                    <div class="stats">
+                        <span><b>@active.Count(x => x.State == "Open")</b> Open</span>
+                        <span><b>@active.Count(x => x.State == "Doing")</b> In progress</span>
+                        <span><b>@active.Count(x => x.Due < today)</b> Overdue</span>
+                    </div>
+                </article>
+                <nav>
+                    <a class="@(!History ? "current" : "")" href="/executive/execution">Active · @active.Length</a>
+                    <a class="@(History ? "current" : "")" href="/executive/execution?history=true">History · @(board.Items.Length-active.Length)</a>
+                </nav>
+                @if (History ? board.Items.Length == active.Length : active.Length == 0)
+                {
+                    <article><h2>@(History ? "No closed tasks yet" : "No active tasks")</h2>
+                    <p>@(History ? "Completed and cancelled tasks appear here." : "Import a completed business review to assign work and track deadlines.")</p></article>
+                }
+                @foreach (var task in History ? board.Items.Where(x => x.State is "Done" or "Cancelled").OrderByDescending(x => x.Day).ToArray() : active)
+                {
+                    var late = !History && task.Due < today;
+                    <article id="task-@task.Id">
+                        <div class="row"><small>@task.Kind.ToUpperInvariant() · @task.Day.ToString("dd MMM yyyy")</small>
+                            <span class="pill @task.State">@(task.State == "Doing" ? "In progress" : task.State)</span></div>
+                        <h2>@task.Title</h2>
+                        <p>@task.Owner · <strong class="@(late ? "late" : "")">@(late ? "Overdue" : "Due") @task.Due.ToString("dd MMM yyyy") @(task.Escalated ? "· Escalated" : "")</strong></p>
+                        <details><summary>Director handoff</summary><p class="note">@task.Detail</p></details>
+                        @if (task.Output is Guid output)
+                        {
+                            @if (task.Kind == "Marketing") { <a href="/marketing?view=edit&id=@output">View creative →</a> }
+                            else { <a href="/sales?id=@output">View deal →</a> }
+                        }
+                        else if (task.Kind == "Growth") { <a href="/growth">Review findings →</a> }
+                        else if (task.Kind == "CEO") { <a href="/executive?view=approvals">Open approvals →</a> }
+                        <EditForm Model="model" FormName="@($"task-{task.Id}")" method="post" OnSubmit="Submit">
+                            <input type="hidden" name="id" value="@task.Id" />
+                            <input type="hidden" name="revision" value="@task.Revision" />
+                            @if (History)
+                            {
+                                <button class="outline" name="action" value="reopen">Reopen</button>
+                            }
+                            else
+                            {
+                                @if (task.Output == null && task.Kind == "Marketing")
+                                {
+                                    <details><summary>Create a campaign draft</summary>
+                                        @if (campaigns.Length == 0) { <a href="/marketing?view=campaign">Create a campaign →</a> }
+                                        else
+                                        {
+                                            <p>Hermes uses the campaign brief and channel to write a draft in Marketing. Your handoff stays private.</p>
+                                            <label>Campaign<select name="campaign"><option value="">Choose campaign</option>
+                                                @foreach (var c in campaigns) { <option value="@c.Id">@c.Name</option> }
+                                            </select></label>
+                                            <label>Channel<select name="channel"><option>LinkedIn</option><option>Facebook</option><option>Email</option></select></label>
+                                            <button name="action" value="draft" class="primary">Create draft</button>
+                                        }
+                                    </details>
+                                }
+                                @if (task.Output == null && task.Kind == "Sales")
+                                {
+                                    <details><summary>Schedule a follow-up</summary>
+                                        @if (deals.Length == 0) { <p>No open deals without follow-ups. <a href="/sales">View pipeline →</a></p> }
+                                        else
+                                        {
+                                            <p>Set a reminder on an open deal using the saved deadline. No message is sent.</p>
+                                            @if (late) { <p class="late">Save a deadline of today or later first.</p> }
+                                            <label>Deal<select name="deal"><option value="">Choose deal</option>
+                                                @foreach (var d in deals) { <option value="@($"{d.Id}/{d.Revision}")">@d.Name</option> }
+                                            </select></label>
+                                            <button name="action" value="follow" class="primary" disabled="@late">Set follow-up</button>
+                                        }
+                                    </details>
+                                }
+                                <details><summary>Change owner or deadline</summary>
+                                    <label>Responsible role<select name="owner">
+                                        @foreach (var owner in Owners) { <option selected="@(task.Owner == owner)">@owner</option> }
+                                    </select></label>
+                                    <label>Task deadline<input type="date" name="due" value="@task.Due.ToString("yyyy-MM-dd")" /></label>
+                                    <button name="action" value="edit" class="outline">Save changes</button>
+                                </details>
+                                <div class="row controls">
+                                    @if (task.State == "Open") { <button class="primary" name="action" value="start">Start</button> }
+                                    <button class="@(task.State == "Doing" ? "primary" : "outline")" name="action" value="complete">Complete</button>
+                                    <button class="outline" name="action" value="cancel">Cancel task</button>
+                                </div>
+                            }
+                        </EditForm>
+                    </article>
+                }
+            </section>
+            <aside>
+                <article>
+                    <small>BUSINESS REVIEWS · SAST</small>
+                    <h2>Automatic import @(board.Enabled ? "on" : "off")</h2>
+                    @if (held) { <p>Paused by <a href="/executive/ceo?view=controls">CEO controls</a>.</p> }
+                    <p>Turn new completed reviews into tasks with owners and deadlines. Your review schedule is managed in the <a href="/executive/orchestrator">Orchestrator</a>.</p>
+                    <EditForm Model="model" FormName="execution" method="post" OnSubmit="Submit">
+                        <input type="hidden" name="revision" value="@board.Revision" />
+                        <button name="action" value="@(board.Enabled ? "disable" : "enable")" class="outline">@(board.Enabled ? "Disable" : "Enable") automatic import</button>
+                        <hr />
+                        <h2>Latest completed review</h2>
+                        @if (ready == null) { <a href="/executive/orchestrator">Queue a business review →</a> }
+                        else
+                        {
+                            <p>@ready.Day.ToString("dd MMM yyyy") · @ready.Notes.Length handoffs</p>
+                            <input type="hidden" name="day" value="@ready.Day.ToString("yyyy-MM-dd")" />
+                            <button class="primary" name="action" value="import" disabled="@(held || imported)">@(imported ? "Imported" : "Import review")</button>
+                        }
+                    </EditForm>
+                </article>
+                <article>
+                    <small>HOW IT WORKS</small>
+                    <p>Role assignments stay on your private plan. Overdue work triggers a reminder.</p>
+                    <p>Choose a campaign or deal to create shared work. Closing a task leaves linked records intact. Publishing and customer contact still require separate steps.</p>
+                </article>
+            </aside>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool History { get; set; }
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private static readonly string[] Owners = ["Marketing Director","Sales Director","Growth Director","Executive Assistant","CEO"];
+    private readonly object model = new();
+    private readonly DateOnly today = SalesBook.Today;
+    private ExecutionPlan? plan;
+    private BusinessRun? ready;
+    private Campaign[] campaigns = [];
+    private Deal[] deals = [];
+    private bool held;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Http.RequestAborted;
+        held = await Orchestrator.Held();
+        plan = await Desk.Read(ct);
+        ready = (await Orchestrator.Settings(ct)).Runs.FirstOrDefault(x => x.State == "Ready");
+        var tasks = plan.Items.Where(x => x.Output == null && x.State is "Open" or "Doing");
+        if (!History && tasks.Any(x => x.Kind == "Marketing"))
+            campaigns = await Db.Set<Campaign>().AsNoTracking().Where(x => x.End >= today).OrderBy(x => x.Name).ToArrayAsync(ct);
+        if (!History && tasks.Any(x => x.Kind == "Sales"))
+            deals = await Db.Set<Deal>().AsNoTracking().Where(x => x.Stage != SalesStage.Won && x.Stage != SalesStage.Lost &&
+                x.FollowUp == null).OrderBy(x => x.Name).ToArrayAsync(ct);
+    }
+
+    private async Task Submit()
+    {
+        var ct = Http.RequestAborted;
+        var form = await Http.Request.ReadFormAsync(ct);
+        if (!int.TryParse(form["revision"],out var revision)) { error = "Refresh before saving."; return; }
+        Guid.TryParse(form["id"],out var id);
+        var deal = form["deal"].ToString().Split('/');
+        var action = form["action"].ToString();
+        try
+        {
+            error = action switch
+            {
+                "enable" or "disable" => await Desk.Configure(action == "enable",revision,ct),
+                "import" when ready != null && form["day"] == ready.Day.ToString("yyyy-MM-dd") => await Desk.Import(ready,ct),
+                "draft" when Guid.TryParse(form["campaign"],out var campaign) => await Actions.Draft(id,revision,campaign,form["channel"].ToString(),ct),
+                "draft" => "Choose a campaign first.",
+                "follow" when deal.Length == 2 && Guid.TryParse(deal[0],out var target) && int.TryParse(deal[1],out var rev) =>
+                    await Actions.Follow(id,revision,target,rev,ct),
+                "follow" => "Choose a deal first.",
+                "edit" when DateOnly.TryParseExact(form["due"].ToString(),"yyyy-MM-dd",out var due) => await Desk.Update(id,revision,action,due,form["owner"].ToString(),ct),
+                "start" or "complete" or "cancel" or "reopen" => await Desk.Update(id,revision,action,null,null,ct),
+                _ => "Check the deadline or refresh to get the latest plan."
+            };
+            if (error == null) Nav.NavigateTo("/executive/execution?saved=true" + (id == Guid.Empty ? "" : $"#task-{id}"));
+        }
+        catch (DbUpdateException) { error = "Could not save the plan. Refresh and try again."; }
+    }
+}

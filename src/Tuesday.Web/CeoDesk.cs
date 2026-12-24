@@ -95,6 +95,7 @@ public sealed partial class ExecutiveDesk
             .OrderByDescending(x => x.Completed).ToArray();
         var attempts = await db.AuditEntries.CountAsync(x => x.Action == "growth.attempt" && x.CreatedAt >= start && x.CreatedAt <= now);
         var runs = byRole.Sum(x => x.Completed);
+        var executions = await db.AuditEntries.CountAsync(x => x.Action == "execution.attempt" && x.CreatedAt >= start && x.CreatedAt <= now);
         var reviews = await db.AuditEntries.CountAsync(x => x.Action == "orchestrator.attempt" && x.CreatedAt >= start && x.CreatedAt <= now);
         var images = await visuals.CountAsync(x => x.State == VisualState.Ready);
         var briefs = await db.Set<ExecutiveBrief>().CountAsync(x => x.Created >= start && x.Created <= now);
@@ -103,12 +104,13 @@ public sealed partial class ExecutiveDesk
                 await db.Set<ExpertTurn>().CountAsync(x => x.State == DraftState.Scheduled || x.State == DraftState.Running)),
             new("Image jobs", images, await visuals.CountAsync(x => x.State == VisualState.Failed),
                 await db.Set<MarketingVisual>().CountAsync(x => x.State == VisualState.Queued || x.State == VisualState.Generating)),
+            new("Execution drafts", executions, 0, 0),
             new("Orchestrator attempts", reviews, 0, 0),
             new("Growth attempts", attempts, 0, 0),
             new("Executive briefs", briefs, 0, 0)
         ];
         decimal? cost = controls.TextRate == null && controls.ImageRate == null ? null :
-            (runs + briefs + attempts + reviews == 0 ? 0m : (runs + briefs + attempts + reviews) * controls.TextRate) + (images == 0 ? 0m : images * controls.ImageRate);
+            (runs + briefs + attempts + reviews + executions == 0 ? 0m : (runs + briefs + attempts + reviews + executions) * controls.TextRate) + (images == 0 ? 0m : images * controls.ImageRate);
         var sales = await SalesDirector.Report(db,false);
         var days = await db.Set<CampaignDay>().AsNoTracking().Where(x => x.Day >= today.AddDays(-17) && x.Day < today)
             .ToListAsync();
