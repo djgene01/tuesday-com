@@ -81,6 +81,8 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[CEO overview](docs/executive.md#ceo-overview)** brings monthly targets, approval links, risks, operating estimates and automation pauses together for administrators. Use the Marketing to Sales template to coordinate private drafts. [Example dashboard](docs/assets/ceo.jpg) · [MCP guide for executives](docs/MCP.md#ceo-overview)
 
+**[AI Business Orchestrator](docs/orchestrator.md)** combines director handoffs, live growth findings and an executive briefing. Choose a private manual, daily or Monday review. [Sample briefing](docs/assets/orchestrator.jpg)
+
 **[Financial Director](docs/freedom.md#financial-director)** turns a saved plan into monthly lead, opportunity and customer targets. Optionally share those counts with your private Hermes expert for a weekly action plan. [Sample targets](docs/assets/financial-director.jpg)
 
 **[Financial freedom](docs/freedom.md)** compares subscription revenue against operating costs, reserves and a private income target. Preview growth scenarios and review campaign acquisition costs. [Sample dashboard](docs/assets/freedom.jpg)
@@ -178,12 +180,12 @@ dotnet build Tuesday.slnx -c Release
 dotnet test Tuesday.slnx -c Release --no-build
 ```
 
-| Suite | Tests in 0.10.2 | Coverage |
+| Suite | Tests in 0.10.3 | Coverage |
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 180 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **326** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 185 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **331** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

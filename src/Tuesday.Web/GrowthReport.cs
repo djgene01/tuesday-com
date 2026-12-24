@@ -89,9 +89,10 @@ public static class GrowthAnalysis
             opportunities.Add(new("Marketing","No active campaign","Choose an approved feature for the next launch.",
                 "/marketing/launches"));
         var risks = await CustomerDesk.Risks(db,ct);
-        var brief = $"{risks.Length} customer alerts. {sales.Open} open deals worth R{sales.Pipeline:N0}. {sales.Due} follow-ups due, " +
-            $"{sales.Stalled} stalled deals. {declines.Count} material declines across {comparable} comparable channel trends. " +
-            $"{tracking.Count} tracking checks.";
+        var brief = $"{CeoReport.Count(risks.Length,"customer alert")}. {CeoReport.Count(sales.Open,"open deal")} worth R{sales.Pipeline:N0}. " +
+            $"{CeoReport.Count(sales.Due,"follow-up")} due, {CeoReport.Count(sales.Stalled,"stalled deal")}. " +
+            $"{CeoReport.Count(declines.Count,"material decline")} across {CeoReport.Count(comparable,"comparable channel trend")}. " +
+            $"{CeoReport.Count(tracking.Count,"tracking check")}.";
         return new(today,brief,risks.Concat(declines).Concat(deals).Concat(opportunities).Concat(tracking).ToArray());
     }
 }

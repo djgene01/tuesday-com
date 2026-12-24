@@ -1,0 +1,144 @@
+@page "/executive/orchestrator"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject BusinessOrchestrator Desk
+@inject NavigationManager Nav
+@inject HermesExperts Hermes
+
+<PageTitle>AI Business Orchestrator · Tuesday</PageTitle>
+@if (report is { } r && policy is { } settings)
+{
+    var latest = settings.Runs.FirstOrDefault();
+    var used = latest?.Day == Tuesday.Infrastructure.Queries.SalesBook.Today;
+    <div class="hub orchestra">
+        <header>
+            <div><small>EXECUTIVE · PRIVATE WORKSPACE</small><h1>AI Business Orchestrator</h1></div>
+            <a class="outline" href="/executive/ceo">CEO overview →</a>
+        </header>
+        @if (error != null) { <article role="alert">@error</article> }
+        else if (Saved) { <p role="status">Settings saved. @(settings.Queued ? "The worker checks the queue every minute." : "")</p> }
+        @if (held)
+        {
+            <article role="status">CEO controls have paused reviews. Queued requests will wait until plans and briefings are enabled. <a href="/executive/ceo?view=controls">Review controls →</a></article>
+        }
+        <div class="metrics">
+            <article><p>Inbound lead receipts</p><strong>@r.Leads</strong><p>This month</p></article>
+            <article><p>Qualified or later</p><strong>@r.Qualified</strong><p>Open opportunities</p></article>
+            <article><p>Deals won</p><strong>@r.Wins</strong><p>This month</p></article>
+            <article><p>Pending decisions</p><strong>@r.Approvals</strong><p><a href="/executive?view=approvals">Approval inbox →</a></p></article>
+        </div>
+        <div class="columns">
+            <section>
+                <article class="brief">
+                    <div class="actions"><small>CEO BRIEFING · @(settings.Queued ? "QUEUED" : latest?.State.ToUpperInvariant() ?? "LIVE DATA")</small>
+                        <a href="/executive/orchestrator">Refresh ↻</a></div>
+                    <h2>Business priorities</h2>
+                    <p>@r.Summary</p>
+                    @if (latest != null)
+                    {
+                        <small>@latest.Day.ToString("dd MMM yyyy") · @latest.Attempts model attempts</small>
+                        @if (latest.Issue != null) { <p>@latest.Issue</p> }
+                        @if (latest.State == "Ready") { <p class="answer">@latest.Notes.Last().Text</p> }
+                    }
+                    else { <p>Queue a coordinated review for the Executive Assistant to summarise decisions, owners and next steps.</p> }
+                </article>
+                <article>
+                    <small>DIRECTOR HANDOFFS</small>
+                    @foreach (var stage in stages)
+                    {
+                        var note = latest?.Notes.SingleOrDefault(x => x.Role == stage.Role);
+                        <div class="stage">
+                            <span>@stage.Index</span>
+                            <div><a href="@stage.Url">@stage.Role ↗</a>
+                            @if (stage.Index == 1)
+                            {
+                                @if (r.Targets is { } t)
+                                { <p>Monthly targets · @t.Leads leads → @t.Opportunities qualified → @t.Wins new companies</p> }
+                                else { <p>No targets shared. The review can proceed without financial objectives.</p> }
+                            }
+                            else if (stage.Index == 2) { <p>Review campaign performance and propose a demand experiment.</p> }
+                            else if (stage.Index == 3) { <p>@r.Due follow-ups due · @r.Stalled stalled deals</p> }
+                            else if (stage.Index == 4) { <p>@r.Renewals customer alerts · @r.Actions.Length findings across the business</p> }
+                            else { <p>Consolidate recommendations for CEO review.</p> }
+                            @if (note != null)
+                            { <details><summary>Read handoff · @(latest!.Day.ToString("dd MMM"))</summary><p class="answer">@note.Text</p></details> }
+                            </div>
+                        </div>
+                    }
+                </article>
+                @if (settings.Runs.Length > 1)
+                {
+                    <article>
+                        <h2>Earlier reviews</h2>
+                        @foreach (var run in settings.Runs.Skip(1))
+                        {
+                            <details><summary>@run.Day.ToString("dd MMM yyyy") · @run.State</summary>
+                                <p>@run.Issue</p>
+                                @foreach (var note in run.Notes)
+                                { <b>@note.Role</b><p class="answer">@note.Text</p> }
+                            </details>
+                        }
+                    </article>
+                }
+            </section>
+            <aside>
+                <article>
+                    <small>PRIVATE AUTOMATION · SAST</small>
+                    <h2>Coordinate a review</h2>
+                    <EditForm Model="model" FormName="orchestrator" method="post" OnSubmit="Submit">
+                        <input type="hidden" name="revision" value="@settings.Revision" />
+                        <label>Schedule<select name="cadence">
+                            @foreach (var mode in new[] { "Manual","Monday","Daily" })
+                            { <option value="@mode" selected="@(settings.Cadence == mode)">@(mode == "Manual" ? "Manual only" : mode == "Monday" ? "Mondays at 08:00" : "Daily at 08:00")</option> }
+                        </select></label>
+                        <p>One review per day. Scheduled runs can start later the same day. Saving replaces any queued request and stops remaining handoffs.</p>
+                        <p>Hermes receives shared target counts, campaign findings, sales and approval totals, and earlier handoffs. No customer contact details or private financial inputs are requested. Reviews cannot send or publish.</p>
+                        <label><input type="checkbox" name="confirm" /> Allow up to four Hermes text requests per review, separate from Growth Director’s draft limit.</label>
+                        @if (!Hermes.Ready) { <p><a href="/agents/hermes">Check Hermes settings →</a></p> }
+                        <div class="actions"><button name="action" value="save" class="outline">Save schedule</button>
+                        <button class="primary" name="action" value="queue" disabled="@(used || settings.Queued)">Save &amp; run</button></div>
+                    </EditForm>
+                    <p><a href="/executive/ceo?view=controls">Budget and pause controls →</a></p>
+                </article>
+                <article>
+                    <small>LIVE FINDINGS</small><h2>Needs attention</h2>
+                    @if (r.Actions.Length == 0) { <p>No current findings.</p> }
+                    @foreach (var item in r.Actions.Take(6))
+                    { <a href="@item.Link">@item.Title →</a><p>@item.Detail</p> }
+                    <a href="/growth">All findings →</a>
+                </article>
+            </aside>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private readonly object model = new();
+    private BusinessSnapshot? report;
+    private BusinessPolicy? policy;
+    private bool held;
+    private string? error;
+    private static readonly (int Index,string Role,string Url)[] stages = [
+        (1,FinancialDirector.Role,"/executive/financial-director"),(2,"Marketing Director","/marketing?view=intelligence"),
+        (3,"Sales Director","/sales/director"),(4,"Growth Director","/growth"),(5,"Executive Assistant","/executive")];
+
+    protected override async Task OnInitializedAsync()
+    {
+        held = await Desk.Held();
+        report = await Desk.Snapshot(Http.RequestAborted);
+        policy = await Desk.Settings(Http.RequestAborted);
+    }
+
+    private async Task Submit()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"],out var revision)) { error = "Refresh before saving."; return; }
+        try
+        {
+            error = await Desk.Configure(revision,form["cadence"].ToString(),form["action"] == "queue",form.ContainsKey("confirm"),Http.RequestAborted);
+            if (error == null) Nav.NavigateTo(BusinessOrchestrator.Link + "?saved=true");
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException) { error = "Review changed. Refresh before saving."; }
+    }
+}
