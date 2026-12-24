@@ -196,6 +196,15 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
         Snapshot(c, job.State == DeliveryState.Sending ? $"Approved for delivery through Tuesday to {job.Channel}." : job.Result);
     }
 
+    public void StageLaunchDraft(Creative draft)
+    {
+        if (tenant.Role != TenantRole.Admin || draft.TenantId != tenant.TenantId ||
+            draft.Revision != 0 || draft.State != CreativeState.Draft)
+            throw new InvalidOperationException("Invalid launch draft.");
+        db.Add(draft);
+        Snapshot(draft,"Product launch draft");
+    }
+
     private void Snapshot(Creative c, string note)
     {
         db.Add(new CreativeReview

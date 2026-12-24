@@ -45,11 +45,14 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
     }
 
     public async Task<(Guid? Id, string? Error)> SaveAsync(Guid? id, KnowledgeEntry input,
-        string action, byte[]? image = null, bool remove = false, bool proposal = false)
+        string action, byte[]? image = null, bool remove = false, bool proposal = false, bool launch = false, bool visual = false)
     {
         if (!Team || tenant.UserId is not Guid user || tenant.TenantId is not Guid company ||
             action is not ("draft" or "approve" or "archive") || (!Admin || proposal) && action != "draft")
             return (null,"Access denied.");
+        if (launch && (action != "approve" || !Admin || !input.AgentUse || input.Kind != "Feature" ||
+            string.IsNullOrWhiteSpace(input.Product) || id != null && (await ProductLaunches.Stale(db,default)).Contains(id.Value)))
+            return (null,"Choose a current feature, enter the product and enable Hermes references before starting a launch.");
         var entry = id == null ? new KnowledgeEntry { TenantId = company, AuthorId = user } :
             await db.Set<KnowledgeEntry>().SingleOrDefaultAsync(x => x.Id == id);
         if (entry == null || input.Revision != entry.Revision ||
@@ -98,6 +101,7 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
         entry.Updated = DateTimeOffset.UtcNow;
         entry.Revision++;
         if (id == null) db.Add(entry);
+        if (launch) ProductLaunches.Enqueue(db,entry,user,visual);
         db.Add(AuditEntry.Record(company,user,"knowledge." + action,"KnowledgeEntry",entry.Id.ToString(),
             $"revision={entry.Revision}, agent={entry.AgentUse}, partner={entry.PartnerId}"));
         await db.SaveChangesAsync();
@@ -126,9 +130,7 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
         var labels = await query.Select(x => x.Product).Distinct().ToListAsync(ct);
         var matches = labels.Where(x => Matches(request,x)).ToArray();
         if (matches.Length == 0) return [];
-        var snapshots = await db.IntegrationSettings.AsNoTracking()
-            .Where(x => x.Provider.StartsWith("learn:") || x.Provider.StartsWith("watch:")).ToListAsync(ct);
-        var stale = snapshots.SelectMany(x => KnowledgeImports.Decode(x).Outdated).Select(x => x.Id).Distinct().ToArray();
+        var stale = await ProductLaunches.Stale(db,ct);
         if (stale.Length > 0) query = query.Where(x => !stale.Contains(x.Id));
         var facts = await query.Where(x => matches.Contains(x.Product)).OrderByDescending(x => x.Product != "")
             .ThenByDescending(x => x.Updated).ThenBy(x => x.Id).Take(10)

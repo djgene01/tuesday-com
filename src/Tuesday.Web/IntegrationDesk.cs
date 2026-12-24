@@ -141,6 +141,8 @@ public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext 
             post = await Approved.SingleOrDefaultAsync(c => c.Id == job.CreativeId &&
                 c.Revision == job.SourceRevision && c.Copy == job.Body && c.Channel == job.Channel.ToString());
             if (post == null) return "This creative changed. Cancel and prepare the current approved version.";
+            if (!await ProductLaunches.SourceCurrent(db,post.CampaignId))
+                return "Launch feature changed. Review its approval and prepare current copy before publication.";
             if (job.Channel is Channel.LinkedIn or Channel.Facebook)
             {
                 if (job.Image != (post.AssetId?.ToString() ?? ""))

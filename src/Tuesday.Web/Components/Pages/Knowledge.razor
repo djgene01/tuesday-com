@@ -74,6 +74,12 @@
                             <button class="outline" name="action" value="draft">Save internal draft</button>
                             @if (Library.Admin)
                             {
+                                @if (item.Kind == "Feature")
+                                {
+                                    <label><input type="checkbox" name="launch" /> Prepare a launch on approval using Hermes</label>
+                                    <label><input type="checkbox" name="visual" /> Include a private Codex image with the launch</label>
+                                    <p>Requires Hermes references. Uses model allowance for three drafts and optional artwork. No delivery.</p>
+                                }
                                 <button class="primary" name="action" value="approve">Approve entry</button>
                                 @if (Id != null && item.State != KnowledgeState.Archived)
                                 { <button class="outline" name="action" value="archive" formnovalidate>Archive</button> }
@@ -216,8 +222,9 @@
         }
         try
         {
-            var result = await Library.SaveAsync(Id,input,Field("action"),buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"));
-            if (result.Error == null) Nav.NavigateTo("/knowledge?view=" + (Field("action") switch { "draft"=>"Draft","archive"=>"Archived", _=>"Approved" }));
+            var launch = Field("action") == "approve" && form.ContainsKey("launch");
+            var result = await Library.SaveAsync(Id,input,Field("action"),buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"),launch:launch,visual:form.ContainsKey("visual"));
+            if (result.Error == null) Nav.NavigateTo(launch ? ProductLaunches.Link : "/knowledge?view=" + (Field("action") switch { "draft"=>"Draft","archive"=>"Archived", _=>"Approved" }));
             else error = result.Error;
         }
         catch (DbUpdateException) { error = "Entry changed. Refresh the library."; }

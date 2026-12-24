@@ -1,0 +1,195 @@
+@page "/marketing/launches"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Domain.Workspaces
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ProductLaunches LaunchesDesk
+@inject KnowledgeDesk Library
+@inject TuesdayDbContext Db
+@inject IntegrationDesk Deliveries
+@inject ChannelGateway Gateway
+@inject VisualDesk Images
+@inject NavigationManager Nav
+
+<PageTitle>Product launches · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>MARKETING HUB</small><h1>Product launches</h1></div>
+        <a class="outline" href="/marketing">← Marketing</a>
+    </header>
+    @if (error != null) { <article role="alert">@error</article> }
+    <div class="split">
+        <article>
+            <small>01 · APPROVED PRODUCT KNOWLEDGE</small>
+            <h2>Prepare a launch</h2>
+            @if (features.Count == 0)
+            {
+                <p>Approve a current Feature with a product name and enable Hermes references. Each revision can start one launch.</p>
+                <a class="primary" href="/knowledge?view=Draft&amp;kind=Feature">Review feature drafts →</a>
+            }
+            else
+            {
+                <EditForm Model="model" FormName="launch" method="post" OnSubmit="Submit">
+                    <label>Feature<select name="feature" required>
+                        <option value="">Choose a feature</option>
+                        @foreach (var f in features)
+                        { <option value="@($"{f.Id}/{f.Revision}")">@f.Product · @f.Title · v@f.Revision</option> }
+                    </select></label>
+                    <label><input type="checkbox" name="image" /> Generate a private square image with Codex</label>
+                    <p>Uses your Hermes and optional image allowance. No messages will be sent.</p>
+                    <button class="primary">Prepare campaign drafts</button>
+                </EditForm>
+            }
+        </article>
+        <article>
+            <small>02 · REVIEW &amp; MEASURE</small>
+            <h2>Three drafts, one campaign</h2>
+            <p>Hermes suggests an audience and goal, then writes LinkedIn, Facebook and email copy. Review claims and attach your chosen artwork before approving each post.</p>
+            <p>Dates are proposals in South African time. Confirm social delivery separately. Email drafts have no recipients.</p>
+            <a href="/knowledge/import">Monitor product changes →</a>
+        </article>
+    </div>
+    <div class="actions"><h2>Launch history · @jobs.Length</h2><a href="/marketing/launches">Refresh status ↻</a></div>
+    @foreach (var job in jobs)
+    {
+        var current = active.Contains((job.Feature,job.Revision));
+        <article>
+            <small>@job.State · @job.Product</small>
+            <h2>@job.Title</h2>
+            <a href="/knowledge?id=@job.Feature">Source feature · revision @job.Revision</a>
+            @if (!current) { <p role="alert">Source changed or access withdrawn. Review any existing schedules in the outbox.</p> }
+            @if (job.State is "Queued" or "Writing") { <p>Preparing drafts. Refresh to check progress.</p> }
+            <p>@job.Note</p>
+            @if (job.State == "Failed" && current)
+            {
+                <EditForm Model="model" FormName="@($"retry{job.Feature}{job.Revision}")" method="post" OnSubmit="Submit">
+                    <input type="hidden" name="feature" value="@($"{job.Feature}/{job.Revision}")" />
+                    <label><input type="checkbox" name="image" checked="@job.Image" /> Include Codex artwork</label>
+                    <button name="retry" value="yes">Retry using model allowance</button>
+                </EditForm>
+            }
+            @if (job.Campaign is Guid id && plans.TryGetValue(id,out var plan))
+            {
+                <p style="white-space:pre-line">@plan.Brief</p>
+                @if (job.Baseline is Guid prior) { <p><a href="/marketing?view=intelligence&amp;id=@prior">Previous campaign signals used for this brief →</a></p> }
+                @if (job.Visual is Guid visual && visuals.TryGetValue(visual,out var state))
+                { <p><a href="/marketing/images?id=@visual">Private artwork · @state →</a></p> }
+                @foreach (var post in posts.Where(x => x.CampaignId == id))
+                {
+                    <hr />
+                    <div class="actions">
+                        <strong>@post.Channel · @post.State</strong>
+                        <a href="/marketing?view=edit&amp;id=@post.Id">Review @post.Channel →</a>
+                    </div>
+                    <p>@post.Day.ToString("dd MMM yyyy") · @post.Time.ToString("HH:mm") SAST · @post.Title</p>
+                    <p style="white-space:pre-line">@post.Copy</p>
+                    @if (post.Channel is "Facebook" or "LinkedIn")
+                    {
+                        @if (post.State == CreativeState.Draft && job.Visual is Guid image && visuals.GetValueOrDefault(image) == VisualState.Ready)
+                        { <a href="/marketing?view=edit&amp;id=@post.Id&amp;visual=@image">Preview artwork and save to this draft →</a> }
+                        @if (outbox.TryGetValue(post.Id,out var delivery))
+                        { <a href="/integrations?view=outbox&amp;id=@delivery.Id">Delivery · @delivery.State →</a> }
+                        else if (post.State == CreativeState.Approved && current)
+                        {
+                            var connection = Gateway.Describe(Enum.Parse<Channel>(post.Channel));
+                            @if (!connection.Enabled) { <a href="/integrations">Enable @post.Channel delivery →</a> }
+                            else
+                            {
+                                <EditForm Model="model" FormName="@($"schedule{post.Id}")" method="post" OnSubmit="Submit">
+                                    <input type="hidden" name="post" value="@post.Id" />
+                                    <input type="hidden" name="revision" value="@post.Revision" />
+                                    <input type="hidden" name="account" value="@connection.Account" />
+                                    <label><input type="checkbox" required name="confirm" /> Publish revision @post.Revision @(post.AssetId == null ? "without an image" : "with its approved image") to @connection.Account at the time above</label>
+                                    <button class="primary">Schedule public delivery</button>
+                                </EditForm>
+                            }
+                        }
+                    }
+                }
+                @if (reports.TryGetValue(id,out var report))
+                {
+                    <h3>Campaign results · 7 days ending @report.Through.ToString("dd MMM yyyy")</h3>
+                    <p>@plan.Leads campaign leads recorded in total · @linked.GetValueOrDefault(id) linked deals in total · @report.Wins wins this period</p>
+                    @foreach (var signal in report.Signals.Where(s => s.Recent.Days > 0))
+                    {
+                        <p><strong>@signal.Stream</strong> · @signal.Metric · @signal.Recent.Responses / @signal.Recent.Volume · @signal.Recent.Days of 7 days. @signal.Recommendation</p>
+                    }
+                    @if (report.Signals.All(s => s.Recent.Days == 0))
+                    { <p>No daily metrics for this period. Connect analytics or enter verified results in Intelligence.</p> }
+                }
+                @if (job.Product.Equals(KnowledgeImports.Product,StringComparison.OrdinalIgnoreCase))
+                { <p>Use <code>@($"launch_{id:N}")</code> as the exact campaign name in website analytics.</p> }
+                <hr />
+                <div class="actions">
+                    <a href="/marketing?view=campaign&amp;id=@id">Edit campaign</a>
+                    <a href="/marketing/collection?id=@id">Connect daily analytics</a>
+                    <a href="/marketing?view=intelligence&amp;id=@id">Engagement, traffic &amp; sales →</a>
+                </div>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private ProductLaunch[] jobs = [];
+    private List<KnowledgeEntry> features = [];
+    private HashSet<(Guid,int)> active = [];
+    private Dictionary<Guid,Campaign> plans = [];
+    private Dictionary<Guid,CampaignReport> reports = [];
+    private Dictionary<Guid,int> linked = [];
+    private Dictionary<Guid,VisualState> visuals = [];
+    private Dictionary<Guid,Delivery> outbox = [];
+    private List<Creative> posts = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Library.Admin) return;
+        jobs = await LaunchesDesk.List(Http.RequestAborted);
+        var stale = await ProductLaunches.Stale(Db,Http.RequestAborted);
+        features = await Library.Visible.Where(x => x.Kind == "Feature" && x.AgentUse && x.State == KnowledgeState.Approved &&
+            x.Product != "" && !stale.Contains(x.Id)).OrderBy(x => x.Product).ThenBy(x => x.Title)
+            .Select(x => new KnowledgeEntry { Id = x.Id, Revision = x.Revision, Product = x.Product, Title = x.Title }).ToListAsync();
+        active = features.Select(x => (x.Id,x.Revision)).ToHashSet();
+        features.RemoveAll(x => jobs.Any(j => j.Feature == x.Id && j.Revision == x.Revision));
+        var ids = jobs.Select(x => x.Campaign).OfType<Guid>().ToArray();
+        plans = await Db.Set<Campaign>().AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+        if (ids.Length > 0)
+        {
+            linked = await Db.Set<Deal>().AsNoTracking().Where(x => x.CampaignId != null && ids.Contains(x.CampaignId.Value))
+                .GroupBy(x => x.CampaignId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id,x => x.Count);
+            var feeds = await Db.IntegrationSettings.AsNoTracking().Where(x => x.Provider.StartsWith("stats:")).Select(x => x.Provider).ToListAsync();
+            foreach (var group in plans.Values.GroupBy(c => feeds.Any(key => key.StartsWith($"stats:{c.Id:N}:"))))
+            {
+                var through = Tuesday.Infrastructure.Queries.SalesBook.Today.AddDays(group.Key ? -4 : -1);
+                foreach (var report in await CampaignIntelligence.ReportsAsync(Db,group.ToArray(),through)) reports[report.Id] = report;
+            }
+        }
+        posts = await Db.Set<Creative>().AsNoTracking().Where(x => ids.Contains(x.CampaignId)).OrderBy(x => x.Day).ToListAsync();
+        var images = jobs.Select(x => x.Visual).OfType<Guid>().ToArray();
+        visuals = await Images.Mine.AsNoTracking().Where(x => images.Contains(x.Id)).ToDictionaryAsync(x => x.Id,x => x.State);
+        var postIds = posts.Select(x => x.Id).ToArray();
+        var deliveries = await Deliveries.Outbox.AsNoTracking().Where(x => x.CreativeId != null && postIds.Contains(x.CreativeId.Value)
+            && x.Origin != null).OrderByDescending(x => x.Id).ToListAsync();
+        foreach (var post in posts)
+            if (deliveries.FirstOrDefault(x => x.CreativeId == post.Id && (x.SourceRevision == post.Revision || post.State is CreativeState.Published or CreativeState.Publishing or CreativeState.Uncertain)) is { } d)
+                outbox[post.Id] = d;
+    }
+
+    private async Task Submit()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        try
+        {
+            if (Guid.TryParse(form["post"],out var post) && int.TryParse(form["revision"],out var version))
+                error = await LaunchesDesk.Schedule(Deliveries,post,version,form["account"].ToString(),form.ContainsKey("confirm"),Http.RequestAborted);
+            else if (form["feature"].ToString().Split('/') is [var id,var rev] && Guid.TryParse(id,out var feature) && int.TryParse(rev,out var revision))
+                error = await LaunchesDesk.Queue(feature,revision,form.ContainsKey("image"),form.ContainsKey("retry"),Http.RequestAborted);
+            else error = "Choose a current feature.";
+            if (error == null) Nav.NavigateTo(ProductLaunches.Link);
+        }
+        catch (DbUpdateException) { error = "Launch changed or unavailable. Refresh before retrying."; }
+    }
+}

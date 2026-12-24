@@ -46,6 +46,8 @@ public sealed partial class IntegrationDesk
                 source.Channel != job.Channel.ToString() ||
                 (job.Channel != Channel.Instagram && job.Image != (source.AssetId?.ToString() ?? "")))
                 return "The approved post changed. Cancel this request and queue the approved revision.";
+            if (!await ProductLaunches.SourceCurrent(db,source.CampaignId))
+                return "Review the launch feature before scheduling.";
             job.ScheduledAt = due;
             job.ScheduleTokenId = tokenId;
             job.Reviewer = tenant.UserId;

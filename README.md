@@ -81,9 +81,11 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[CEO overview](docs/executive.md#ceo-overview)** brings monthly targets, approval links, risks, operating estimates and automation pauses together for administrators. Use the Marketing to Sales template to coordinate private drafts. [Example dashboard](docs/assets/ceo.jpg) · [MCP guide for executives](docs/MCP.md#ceo-overview)
 
+**[Product launches](docs/knowledge.md#product-launches)** turns an approved feature into a campaign brief, LinkedIn and Facebook posts, and an email draft. Review optional Codex artwork, confirm social delivery in Tuesday and track performance. [Sample launch](docs/assets/product-launch.jpg)
+
 **[Knowledge Hub](docs/knowledge.md)** keeps company facts, pricing, product features, personas, competitor research, brand assets and campaign lessons in one searchable library. Admins control Hermes references and partner sharing separately. Use [Import & monitor](docs/knowledge.md#import--monitor) to track product updates, check pricing and review campaign ideas. [Import screen](docs/assets/knowledge-import.jpg) · [Example library](docs/assets/knowledge.jpg)
 
-The [MCP guide](docs/MCP.md) covers all 53 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
+The [MCP guide](docs/MCP.md) covers all 55 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -170,8 +172,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 149 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **295** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 155 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **301** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

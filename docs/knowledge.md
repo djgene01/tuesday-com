@@ -42,6 +42,18 @@ Open **Knowledge Hub → Import & monitor** as a workspace admin. [See the revie
 
 Run `./scripts/sync-hr-knowledge.ps1 -Root "path/to/Hr For I.T" | Format-List` on the development machine to inspect the excerpts. Only public feature cards in Landing.razor and bold bullets in the customer-facing Academy overview are selected. Review the text before sending. Run again with `-Sync` and the management token in `TUESDAY_MCP_TOKEN` to send the excerpts to Tuesday at tuesday.adminsoftware.co.za after a release. This script runs on demand. The web server cannot read the local checkout.
 
+## Product launches
+
+Open **Marketing → Product launches**. [Sample review screen](assets/product-launch.jpg) uses a simulated strategist response.
+
+1. Review the feature, confirm the release is available and check the product name. Enable Hermes references and **Prepare a launch on approval**. Alternatively choose a previously approved feature in Marketing. Each feature revision supports one launch.
+2. Optionally request a private square Codex image. Both services use the connected model allowance. Use approved Brand, Persona, Benefit and Lesson entries to guide the strategist. If no brand instructions are available, check the proposed art direction carefully.
+3. Refresh launch history to check the job. The worker checks every 15 seconds. Three drafts appear on separate working days at 09:00 SAST. Edit dates and copy in Marketing. Preview and save any chosen image before requesting review. The email title is the subject. Email delivery and recipient selection are separate.
+4. Approve the exact social revision. Check the sending account and confirm public delivery in Product launches. Use the outbox to manage the schedule. A changed source revision, revoked Hermes access or outdated feature blocks scheduling and pauses automatic delivery at dispatch. Prepare a fresh launch from current evidence.
+5. Connect daily collection per campaign or record verified metrics. HR For I.T drafts include homepage links with a shared campaign tag and distinct channel parameters. Use the displayed campaign tag in website collection. Link CRM deals to the campaign. The next launch for this product uses the previous measured campaign's recommendations, subject to data coverage. Channel results can include other posts.
+
+A failed job requires an explicit retry. If the worker is interrupted for 15 minutes, check model usage before retrying. A failed image can be replaced in Image studio without regenerating the campaign.
+
 ## Deployment
 
 Apply the BusinessKnowledge migration on PostgreSQL. Single-host SQLite adds the table and index during startup. No sample entries or partner grants are created.

@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 25 read-only tools or 53 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 26 read-only tools or 55 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ The server advertises 25 read-only tools or 53 tools with management access. Pre
 | CRM | `list_companies` | `save_company`, `add_contact`, `log_interaction` |
 | Sales | `list_deals`, `sales_director` | `save_deal`, `draft_sales_email` |
 | Knowledge | `list_knowledge`, `get_knowledge_asset`, `list_knowledge_sources` | `propose_knowledge`, `import_knowledge` |
-| Marketing | `list_campaigns`, `list_content`, `campaign_performance`, `director_plan` | `prepare_followup`, `record_performance`, `save_campaign`, `save_content`, `request_review`, `approve_content` |
+| Marketing | `list_campaigns`, `list_content`, `campaign_performance`, `director_plan`, `list_launches` | `prepare_launch`, `prepare_followup`, `record_performance`, `save_campaign`, `save_content`, `request_review`, `approve_content` |
 | Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
 | Connections | `list_integrations`, `list_outbox` | `queue_delivery`, `repair_facebook`, `publish_delivery`, `schedule_delivery` |
@@ -176,3 +176,11 @@ Use `tuesday_list_knowledge` with optional query, product, kind and state. The d
 Use `tuesday_get_knowledge_asset` with an approved entry id for image content. Pass the entry id as knowledge_id to `tuesday_save_content` to copy it into a draft. Choose one image source. Check usage rights and review the result before requesting approval.
 
 A management token can use `tuesday_propose_knowledge` with title, kind and body. Include source and product where applicable. Pricing requires price_zar and unit. Check for duplicates first. Proposals are internal drafts. Approval, partner access and inclusion in Hermes prompts require an admin in the [Knowledge Hub](knowledge.md).
+
+## Product launch workflow
+
+1. Find a current approved Feature through `tuesday_list_knowledge`. Check agentUse, product and `tuesday_list_knowledge_sources`. Only an admin in the portal can approve source knowledge.
+2. Check `tuesday_list_launches` before spending model allowance. Use `tuesday_prepare_launch` with the feature id and revision. Set image to true only when artwork is needed. Poll the list for Ready or Failed. Set retry to true only for a failed attempt after checking model usage.
+3. Use the campaign ID with `tuesday_list_content` and read each draft. Check the private visual with `tuesday_list_images` and attach the selected Ready image using `tuesday_save_content` before review.
+4. Follow the existing approval, outbox and delegated scheduling workflow for each social post. Launch preparation grants no publication rights. The email is a draft with no recipients.
+5. Check `tuesday_campaign_performance` and `tuesday_director_plan` after daily data arrives. Only use comparable channel measurements. Link deals to the launch campaign for sales reporting.
