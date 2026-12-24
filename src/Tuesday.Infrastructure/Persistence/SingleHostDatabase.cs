@@ -32,6 +32,12 @@ public sealed class SingleHostDatabase(string connectionString) : IDbConnectionF
         // The academy is an independent extension. Keep the core at v1 so the old
         // release can still start during a host rollback and ignore this table.
         await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS campaign_days (
+                TenantId TEXT NOT NULL, CampaignId TEXT NOT NULL, Day TEXT NOT NULL,
+                Stream TEXT NOT NULL, Source TEXT NOT NULL, Volume INTEGER NOT NULL,
+                Responses INTEGER NOT NULL, Revision INTEGER NOT NULL,
+                PRIMARY KEY (TenantId, CampaignId, Day, Stream)
+            );
             CREATE TABLE IF NOT EXISTS academy_progress (
                 TenantId TEXT NOT NULL, UserId TEXT NOT NULL, Lesson TEXT NOT NULL,
                 Completed INTEGER NOT NULL, Seconds INTEGER NOT NULL,

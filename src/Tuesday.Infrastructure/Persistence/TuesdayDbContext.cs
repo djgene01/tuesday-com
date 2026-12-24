@@ -434,6 +434,12 @@ public sealed class TuesdayDbContext(
         builder.Entity<PartnerNote>().HasIndex(x => new { x.TenantId, x.ShareId, x.Created });
         builder.Entity<PartnerFile>().HasOne<PartnerCompany>().WithMany().HasForeignKey(x => x.PartnerId);
         builder.Entity<PartnerFile>().HasIndex(x => new { x.TenantId, x.PartnerId, x.Created });
+        builder.Entity<CampaignDay>(entity =>
+        {
+            entity.ToTable("campaign_days");
+            entity.HasKey(x => new { x.TenantId, x.CampaignId, x.Day, x.Stream });
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+        });
         builder.Entity<Campaign>(entity =>
         {
             entity.HasIndex(c => new { c.TenantId, c.Start });

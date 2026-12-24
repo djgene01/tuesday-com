@@ -8,6 +8,48 @@ public sealed partial class MainAgent
 {
     private void MarketingTools()
     {
+        Add("campaign_performance", "Compare two completed 7-day SAST periods ending yesterday or through a specified day. Returns daily source records, revisions, CRM wins and suggested experiments. Missing rows are unknown.", false, async a =>
+        {
+            var id = a.Key("campaign_id");
+            var through = a.Day("through") ?? SalesBook.Today.AddDays(-1);
+            Check(through < SalesBook.Today && through.Year >= 2000, "Use a completed day since 2000.");
+            var campaign = await db.Set<Campaign>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
+                ?? throw new ToolException("Campaign unavailable.");
+            var report = (await CampaignIntelligence.ReportsAsync(db, [campaign], through)).Single();
+            var days = await db.Set<CampaignDay>().AsNoTracking().Where(x => x.CampaignId == id &&
+                x.Day <= through && x.Day > through.AddDays(-14)).OrderByDescending(x => x.Day).ThenBy(x => x.Stream)
+                .Select(x => new { x.Day, x.Stream, x.Source, x.Volume, x.Responses, x.Revision }).ToListAsync(ct);
+            return new { report, days };
+        }, Id("campaign_id"), Date("through"));
+        Add("record_performance", "Import verified daily campaign totals for one completed SAST day. Social volume=impressions, responses=engagements. Search=organic impressions/clicks. Website=sessions/leads. Supply stable source label. Never estimate. Revision 0 creates, current revision corrects.", true, async a =>
+        {
+            var id = a.Key("campaign_id");
+            var day = a.Day("day") ?? throw new ToolException("Day required.");
+            var stream = a.Text("stream");
+            var volume = a.Int("volume");
+            var responses = a.Int("responses");
+            var source = a.Text("source").Trim();
+            Check(day < SalesBook.Today && day.Year >= 2000 && (volume > 0 || responses == 0)
+                && (stream != "Search" || responses <= volume), "Check date and counts.");
+            Check(await db.Set<Campaign>().AnyAsync(x => x.Id == id, ct), "Campaign unavailable.");
+            var row = await db.Set<CampaignDay>().SingleOrDefaultAsync(x => x.CampaignId == id &&
+                x.Day == day && x.Stream == stream, ct);
+            if (row == null)
+            {
+                row = new CampaignDay { TenantId = company, CampaignId = id, Day = day, Stream = stream };
+                db.Add(row);
+            }
+            else if (row.Source == source && row.Volume == volume && row.Responses == responses)
+                return new { row.Revision };
+            Check(row.Revision == a.Int("revision"), "Refresh campaign_performance before correcting data.");
+            row.Source = source;
+            row.Volume = volume;
+            row.Responses = responses;
+            row.Revision++;
+            await db.SaveChangesAsync(ct);
+            return new { row.Revision };
+        }, Id("campaign_id"), Date("day") with { Required = true }, Choice("stream", CampaignIntelligence.Streams, true),
+            S("source", 80, true), N("volume", required: true), N("responses", required: true), N("revision", required: true));
         Add("generate_image", "Queue one private Codex image for a post, report or document. Uses linked ChatGPT allowance. Supply the full visual brief. Poll list_images with id. Does not publish.", true, async a =>
         {
             var (job, error) = await Get<VisualDesk>().QueueAsync(a.Text("agent", "Social Media Manager"),

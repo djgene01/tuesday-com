@@ -31,3 +31,9 @@ An admin needs managed Hermes with model runs enabled and their own [linked Chat
 5. Check any lettering, facts, brand details and people in the preview. **Download image** gives you a PNG or JPEG up to 3 MB for a report, proposal or slide. For marketing, use the post link, review the copy and save. If your editor is already open, choose **Refresh images** and select the result without leaving the draft.
 
 Your library is private to you and your authorised MCP clients. Saving a post copies the image to the team draft and resets approval. Partners only see the copy through assigned reviews. No generation publishes a post.
+
+## Campaign intelligence
+
+Choose **Marketing → Intelligence**, pick a campaign and select **View campaign**. Expand daily sources to check the data behind each rate. [Sample dashboard with simulated data](assets/intelligence.jpg)
+
+Tuesday reads linked wins from Sales. External data must be supplied through [MCP imports](MCP.md#campaign-intelligence). Publishing access does not collect analytics. Scheduled Hermes experts with campaign context receive weekly signals for up to 12 campaigns ending in the last week or later. Enable pipeline context to include weekly sales. Ask the expert to propose one measurable test for future drafts. Publication still follows the outbox workflow.

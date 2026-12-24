@@ -62,6 +62,50 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     }
 
     [Fact]
+    public async Task CampaignPerformanceRequiresRealCampaignAndVersionedCompletedDays()
+    {
+        var token = await Issue(true);
+        await using var db = CreateDbContext();
+        var campaign = new Campaign { TenantId = company, Name = "Launch" };
+        db.Add(campaign);
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Call(string name, object args) => (await Rpc(token, "tools/call",
+            new { name = "tuesday_" + name, arguments = args })).GetProperty("result");
+        var day = SalesBook.Today.AddDays(-1);
+        var args = new { campaign_id = campaign.Id, day, stream = "Search", source = "Search Console",
+            volume = 100, responses = 4, revision = 0 };
+        async Task<bool> Failed(object input) => (await Call("record_performance", input)).GetProperty("isError").GetBoolean();
+        Assert.True(await Failed(args with { campaign_id = Guid.NewGuid() }));
+        Assert.True(await Failed(args with { responses = 101 }));
+        Assert.True(await Failed(args with { day = SalesBook.Today }));
+        Assert.False(await Failed(args));
+        Assert.False(await Failed(args));
+        Assert.True(await Failed(args with { responses = 5 }));
+        Assert.False(await Failed(args with { responses = 5, revision = 1 }));
+        var report = (await Call("campaign_performance", new { campaign_id = campaign.Id })).GetProperty("structuredContent");
+        Assert.Equal(2, Assert.Single(report.GetProperty("days").EnumerateArray()).GetProperty("revision").GetInt32());
+        var search = report.GetProperty("report").GetProperty("signals").EnumerateArray()
+            .Single(x => x.GetProperty("stream").GetString() == "Search");
+        Assert.Equal(5m, search.GetProperty("recent").GetProperty("ratePercent").GetDecimal());
+    }
+
+    [Fact]
+    public void WeeklyRecommendationsRequireComparableData()
+    {
+        var end = SalesBook.Today.AddDays(-1);
+        var days = Enumerable.Range(0, 14).Select(n => new CampaignDay { Day = end.AddDays(-n),
+            Stream = "Website", Source = "Site", Volume = 200, Responses = n < 7 ? 4 : 10 }).ToArray();
+        var report = CampaignIntelligence.Compare("Website", days, end);
+        Assert.Equal(2m, report.Recent.RatePercent);
+        Assert.Equal(5m, report.Previous.RatePercent);
+        Assert.Contains("shorter", report.Recommendation);
+        Assert.Contains("Complete", CampaignIntelligence.Compare("Website", days.Skip(1), end).Recommendation);
+        Assert.Null(CampaignIntelligence.Compare("Search", days, end).Recent.RatePercent);
+        days[1].Source = "Other";
+        Assert.Contains("sources", CampaignIntelligence.Compare("Website", days, end).Recommendation);
+    }
+
+    [Fact]
     public async Task ReadOnlyDiscoveryAndInvocationHaveTheSameBoundary()
     {
         var read = await Issue(false);

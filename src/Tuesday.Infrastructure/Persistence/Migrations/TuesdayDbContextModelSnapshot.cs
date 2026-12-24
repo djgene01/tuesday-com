@@ -1421,6 +1421,39 @@ namespace Tuesday.Infrastructure.Persistence.Migrations
                     b.ToTable("Campaign");
                 });
 
+            modelBuilder.Entity("Tuesday.Domain.Workspaces.CampaignDay", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Stream")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Responses")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Volume")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TenantId", "CampaignId", "Day", "Stream");
+
+                    b.ToTable("campaign_days", (string)null);
+                });
+
             modelBuilder.Entity("Tuesday.Domain.Workspaces.Company", b =>
                 {
                     b.Property<Guid>("Id")

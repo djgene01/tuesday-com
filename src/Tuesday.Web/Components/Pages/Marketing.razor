@@ -255,6 +255,61 @@
             </div>
         }
     }
+    else if (Desk.Team && Active == "intelligence")
+    {
+        <article>
+            <small>WEEKLY PERFORMANCE · SAST</small>
+            <h2>What changed this week?</h2>
+            <form method="get" action="/marketing" class="actions">
+                <input type="hidden" name="view" value="intelligence" />
+                <select name="id" aria-label="Campaign">
+                    @foreach (var campaign in campaigns.Values)
+                    { <option value="@campaign.Id" selected="@(report?.Id == campaign.Id)">@campaign.Name</option> }
+                </select>
+                <button class="primary" disabled="@(campaigns.Count == 0)">View campaign</button>
+            </form>
+            @if (report == null) { <p>Select or create a campaign to see its results.</p> }
+        </article>
+        @if (report is { } r)
+        {
+            <h2>@r.Name</h2>
+            <p>@r.Through.AddDays(-6).ToString("dd MMM") – @r.Through.ToString("dd MMM yyyy") compared with @r.Through.AddDays(-13).ToString("dd MMM") – @r.Through.AddDays(-7).ToString("dd MMM yyyy")</p>
+            <div class="metrics">
+                <article><p>Won revenue</p><strong>@Money(r.RevenueZar)</strong><p>Previously @Money(r.PriorRevenueZar)</p></article>
+                <article><p>Deals won</p><strong>@r.Wins</strong><p>Previously @r.PriorWins · linked CRM deals</p></article>
+                <article><p>Reporting channels</p><strong>@r.Signals.Count(x => x.Recent.Days > 0) / 5</strong><p>With data in the last week</p></article>
+                <article><p>Complete comparisons</p><strong>@r.Signals.Count(x => x.Recent.Days + x.Previous.Days == 14) / 5</strong><p>Both weeks recorded</p></article>
+            </div>
+            <div class="split">
+                @foreach (var signal in r.Signals.OrderByDescending(x => x.Latest))
+                {
+                    <article>
+                        <small>@signal.Stream</small>
+                        <h2>@signal.Metric</h2>
+                        @foreach (var (label, week) in new[] { ("Last week", signal.Recent), ("Previous", signal.Previous) })
+                        {
+                            <div class="sum"><span>@label · @week.Days/7 days</span>
+                                <b>@(week.Days == 0 ? "No data" : $"{week.Responses:N0} / {week.Volume:N0} · " + (week.RatePercent is decimal rate ? $"{rate:0.##}%" : "—"))</b>
+                            </div>
+                        }
+                        @if (signal.Latest != null)
+                        {
+                            <p>@signal.Recommendation</p>
+                            <details><summary>Daily sources and counts</summary>
+                            @foreach (var row in dailyHistory.Where(x => x.Stream == signal.Stream))
+                            { <div class="sum"><span>@row.Day.ToString("dd MMM") · @row.Source</span><b>@row.Responses / @row.Volume</b></div> }
+                            </details>
+                        }
+                    </article>
+                }
+                <article><h2>Connect your data</h2>
+                    <p>Ask Astra to import verified daily campaign totals from your reports with <code>tuesday_record_performance</code>. Include the source and date for each channel.</p>
+                    <p>Publishing connections alone do not import analytics. Missing days stay blank. Link deals to this campaign in Sales to track wins automatically.</p>
+                    <a href="/marketing?view=edit">Create a test draft →</a>
+                </article>
+            </div>
+        }
+    }
     else if (Active == "calendar")
     {
         <div class="month"><h2>@month.ToString("MMMM yyyy")</h2><div class="actions">
@@ -379,9 +434,11 @@
     private List<Deal> deals = [];
     private List<CreativeReview> history = [];
     private Dictionary<Guid,string> people = [];
+    private CampaignReport? report;
+    private List<CampaignDay> dailyHistory = [];
     private Dictionary<Guid,Campaign> campaigns = [];
     private Dictionary<Guid,string> guests = [];
-    private static readonly Dictionary<string,string> tabs = new() { ["calendar"]="Calendar", ["studio"]="Creative studio", ["reviews"]="Reviews", ["campaigns"]="Campaigns", ["overview"]="Executive overview" };
+    private static readonly Dictionary<string,string> tabs = new() { ["calendar"]="Calendar", ["studio"]="Creative studio", ["reviews"]="Reviews", ["campaigns"]="Campaigns", ["intelligence"]="Intelligence", ["overview"]="Executive overview" };
     private string Active => Desk.Guest ? "reviews" : View switch { "edit"=>"studio", "campaign"=>"campaigns", _ => View != null && tabs.ContainsKey(View) ? View : "calendar" };
     private string Heading => Desk.Guest ? "Partner reviews" : View switch
         { "edit" => Id == null ? "Create content" : "Content details", "campaign" => Id == null ? "New campaign" : "Campaign details", _ => Active == "calendar" ? "Content calendar" : tabs[Active] };
@@ -405,6 +462,17 @@
         if (!Desk.Team) return;
         manual = await Desk.ManualPublications.ToHashSetAsync();
         campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(x => x.Start).ToDictionaryAsync(x => x.Id);
+        if (View == "intelligence")
+        {
+            var campaign = Id.HasValue ? campaigns.GetValueOrDefault(Id.Value) : campaigns.Values.FirstOrDefault();
+            if (campaign != null)
+            {
+                report = (await CampaignIntelligence.ReportsAsync(Db, [campaign], today.AddDays(-1))).Single();
+                dailyHistory = await Db.Set<CampaignDay>().AsNoTracking().Where(x => x.CampaignId == campaign.Id &&
+                    x.Day < today && x.Day >= today.AddDays(-14)).OrderByDescending(x => x.Day).ToListAsync();
+            }
+            return;
+        }
         if (View == "overview") deals = await Db.Set<Deal>().AsNoTracking().ToListAsync();
         if (View == "campaign" && Id != null && !campaigns.ContainsKey(Id.Value)) error = "Campaign unavailable.";
         if (Admin && View == "edit")

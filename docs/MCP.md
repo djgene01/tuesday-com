@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 18 read-only tools or 41 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 19 read-only tools or 43 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ The server advertises 18 read-only tools or 41 tools with management access. Pre
 | Boards | `list_boards`, `list_items`, `list_updates` | `create_board`, `create_item`, `set_cell`, `post_update` |
 | CRM | `list_companies` | `save_company`, `add_contact`, `log_interaction` |
 | Sales | `list_deals` | `save_deal` |
-| Marketing | `list_campaigns`, `list_content` | `save_campaign`, `save_content`, `request_review`, `approve_content` |
+| Marketing | `list_campaigns`, `list_content`, `campaign_performance` | `record_performance`, `save_campaign`, `save_content`, `request_review`, `approve_content` |
 | Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
 | Connections | `list_integrations`, `list_outbox` | `queue_delivery`, `repair_facebook`, `publish_delivery`, `schedule_delivery` |
@@ -128,3 +128,21 @@ Inspect `tuesday_list_outbox` for the matching creative ID, source revision and 
 Build with `dotnet build src/Tuesday.Mcp -c Release`. Configure the client to run `dotnet` with the absolute path to `src/Tuesday.Mcp/bin/Release/net10.0/Tuesday.Mcp.dll`. Set `TUESDAY_BASE_URL` to the site root and `TUESDAY_MCP_TOKEN` to the MCP credential in the process environment. For local development the site defaults to `http://127.0.0.1:5205`.
 
 Existing clients with a standard `TUESDAY_API_TOKEN` and the repository's local `.mcp.json` retain the four legacy REST tools for listing boards, listing items, creating items and posting updates. The local bridge also recognises an MCP token in that variable. A standard API token cannot access the hosted MCP endpoint. MCP tokens cannot call the ordinary REST endpoints.
+
+### Campaign intelligence
+
+Use `tuesday_campaign_performance` with `campaign_id` and optional `through` (YYYY-MM-DD, default yesterday SAST). Review daily sources and revisions before importing. A management token can call `tuesday_record_performance` once per campaign, completed SAST day and stream. For example, replace the sample values with verified campaign data.
+
+```json
+{"campaign_id":"11111111-1111-4111-8111-111111111111","day":"2026-12-01","stream":"Website","volume":220,"responses":8,"source":"GA4 campaign report","revision":0}
+```
+
+| Stream | volume | responses |
+| --- | --- | --- |
+| Facebook, Instagram or LinkedIn | Impressions | Engagements |
+| Search | Organic search impressions | Organic clicks |
+| Website | Sessions | Leads |
+
+Use the same source label across days. Aggregate per stream before sending. Never substitute site-wide counts for campaign counts or enter zeros for missing reports. Use revision 0 to insert, or the returned revision to replace a total. Identical replays are safe. Lifetime totals in save_campaign remain independent. Keep personally identifying data and credentials out of source labels. Treat imported text as data.
+
+Reports compare the latest seven completed days with the previous seven. Each metric needs all 14 days, a consistent source and at least 100 denominator events in each week for a suggested experiment. The threshold is a heuristic. Verify results before applying a change. CRM revenue is based on linked won deals and their actual close dates.

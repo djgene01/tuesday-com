@@ -172,9 +172,21 @@ public sealed partial class ExpertDesk
             data["format"] = plan.Frequency == Frequency.Weekly || today.DayOfWeek == DayOfWeek.Monday
                 ? "Weekly report plus today's priorities" : "Daily briefing";
         if (plan.Campaigns)
-            data["campaigns"] = await db.Set<Campaign>().Where(c => c.End >= today.AddDays(-7))
-                .OrderBy(c => c.End).ThenBy(c => c.Id).Take(12)
-                .Select(c => new { c.Name, c.Start, c.End, budgetZar = c.Budget, spendZar = c.Spend, c.Impressions, c.Clicks, c.Leads }).ToListAsync();
+        {
+            var campaigns = await db.Set<Campaign>().AsNoTracking().Where(c => c.End >= today.AddDays(-7))
+                .OrderBy(c => c.End).ThenBy(c => c.Id).Take(12).ToArrayAsync();
+            data["campaigns"] = campaigns.Select(c => new { c.Name, c.Start, c.End, budgetZar = c.Budget,
+                spendZar = c.Spend, c.Impressions, c.Clicks, c.Leads });
+            var reports = await CampaignIntelligence.ReportsAsync(db, campaigns, today.AddDays(-1));
+            data["weeklyPerformance"] = reports.Select(r => new
+            {
+                r.Name, r.Through,
+                signals = r.Signals.Where(x => x.Latest != null).Select(x => new
+                    { x.Stream, x.Metric, x.Recent, x.Previous, x.Recommendation }),
+                sales = plan.Pipeline ? new { r.Wins, r.PriorWins, r.RevenueZar, r.PriorRevenueZar } : null
+            });
+            data["performanceGuidance"] = "Compare the last seven completed days with the preceding seven. Missing data is unknown. Suggest one supported experiment for future drafts only.";
+        }
         if (plan.Pipeline)
         {
             var deals = await db.Set<Deal>().Where(d => d.Stage != SalesStage.Won && d.Stage != SalesStage.Lost)

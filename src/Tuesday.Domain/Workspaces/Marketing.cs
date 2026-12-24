@@ -83,3 +83,15 @@ public sealed class MarketingVisual : ITenantOwned
     public VisualState State { get; set; }
     public string? Error { get; set; }
 }
+
+public sealed class CampaignDay : ITenantOwned
+{
+    public Guid TenantId { get; init; }
+    public Guid CampaignId { get; init; }
+    public DateOnly Day { get; init; }
+    public string Stream { get; init; } = "";
+    public string Source { get; set; } = "";
+    public int Volume { get; set; }
+    public int Responses { get; set; }
+    public int Revision { get; set; }
+}

@@ -22,3 +22,5 @@ Discover the available tools first. Use the server's actual tool names if the cl
 ## Legacy board connection
 
 When only four tools are available, use `tuesday_list_boards` to find visible boards and `tuesday_list_items` with the returned board ID. Continue with the next cursor when present. Use `tuesday_create_item` or `tuesday_post_update` for authorised writes. Other operations require the hosted MCP connection.
+
+- For performance reviews read `tuesday_campaign_performance`. Import verified daily campaign totals with `tuesday_record_performance` following docs/MCP.md. Never guess missing days. Compare complete weeks and propose one measurable draft experiment. Keep existing schedules intact unless authorised to change them.
