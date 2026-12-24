@@ -6,6 +6,7 @@
 @using System.Globalization
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
 @inject MarketingDesk Desk
+@inject IntegrationDesk Deliveries
 @inject ExpertDesk ExpertsDesk
 @inject VisualDesk Images
 @inject Tuesday.Application.Tenancy.ITenantContext Tenant
@@ -83,7 +84,7 @@
         {
             <div class="split">
                 <article>
-                    @if (Desk.Team && (current == null || current.State is not (CreativeState.Review or CreativeState.Published)))
+                    @if (Desk.Team && (current == null || current.State is CreativeState.Draft or CreativeState.Approved or CreativeState.Changes))
                     {
                         <h2>Content details</h2>
                         <EditForm Model="Post" FormName="post" method="post" enctype="multipart/form-data" OnValidSubmit="SavePost">
@@ -138,13 +139,19 @@
                     @if (current != null)
                     {
                         <article>
-                            @if (Desk.Team && current.State is not (CreativeState.Review or CreativeState.Published))
+                            @if (Desk.Team && current.State is CreativeState.Draft or CreativeState.Approved or CreativeState.Changes)
                             {
                                 <div class="preview">@Art(current)</div>
                                 <p>Saved preview · @Schedule(current) SAST</p>
                                 <div class="copy">@current.Copy</div>
                             }
-                            <h2>@Label(current.State)</h2>
+                            <h2>@Status(current)</h2>
+                            @if (delivery != null)
+                            {
+                                <p>Outbox · @delivery.State</p>
+                                @if (delivery.Result.Length > 0) { <p>@delivery.Result</p> }
+                                <p><a href="/integrations?view=outbox&id=@delivery.Id">@(delivery.State == DeliveryState.Review ? "Review delivery in Tuesday →" : "View delivery details →")</a></p>
+                            }
                             @if (current.Feedback.Length > 0) { <p>@current.Feedback</p> }
                             <EditForm Model="Decision" FormName="decision" method="post" OnValidSubmit="Act">
                                 <input type="hidden" name="Decision.Revision" value="@Decision.Revision" />
@@ -171,14 +178,37 @@
                                         <button class="outline" name="action" value="withdraw">Withdraw review</button>
                                     }
                                 }
+                                @if (manual.Contains(current.Id))
+                                {
+                                    <p>This post was marked manually. Tuesday has no confirmed publication for this revision. Check for an existing post before restoring approval.</p>
+                                    @if (Admin)
+                                    {
+                                        <button class="outline" name="action" value="restore">Restore approval without sending</button>
+                                    }
+                                }
                                 @if (Desk.Team && current.State == CreativeState.Approved)
                                 {
-                                    @if (current.Channel is "LinkedIn" or "Instagram" or "Facebook")
+                                    @if (MarketingDesk.DeliveryChannels.Contains(current.Channel))
                                     {
-                                        <p><a href="@($"/integrations?view=compose&via={current.Channel}&creative={current.Id}")">Prepare external post →</a></p>
+                                        @if (delivery?.State == DeliveryState.Review && delivery.SourceRevision == current.Revision)
+                                        {
+                                            <p>Waiting for an admin to confirm publication. Cancel this request before changing the post.</p>
+                                        }
+                                        else if (current.Channel == "LinkedIn")
+                                        {
+                                            <p>Queue the saved copy@(current.AssetId == null ? "" : " and approved image") for an admin to review. The post stays offline until the admin confirms delivery in Tuesday.</p>
+                                            <button class="primary" name="action" value="queue">Queue for LinkedIn →</button>
+                                        }
+                                        else
+                                        {
+                                            <p><a href="@($"/integrations?view=compose&via={current.Channel}&creative={current.Id}")">Prepare @current.Channel delivery →</a></p>
+                                        }
                                     }
-                                    <p>Confirm only after verifying the post on the channel.</p>
-                                    <button class="primary" name="action" value="published">Mark published</button>
+                                    else
+                                    {
+                                        <p>This records a status only. Tuesday will not send anything.</p>
+                                        <button class="outline" name="action" value="published">Record manual publication</button>
+                                    }
                                 }
                             </EditForm>
                         </article>
@@ -188,7 +218,7 @@
                                 @foreach (var e in history)
                                 {
                                     <div class="line">
-                                        <b>@Label(e.State)</b> · @people.GetValueOrDefault(e.ActorId, "Former member")
+                                        <b>@(e.State == CreativeState.Published && e.Note == "Publication confirmed manually" ? "Manually recorded" : Label(e.State))</b> · @people.GetValueOrDefault(e.ActorId, "Former member")
                                         <p>Revision @e.Revision · @e.Created.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST</p>
                                         @if (e.State == CreativeState.Review && e.ReviewerId is Guid assigned)
                                         {
@@ -235,14 +265,14 @@
                     <a class="num" href="/marketing?view=edit&day=@d.ToString("yyyy-MM-dd")"><span>@d.Day</span><em>@d.ToString("MMM · ddd")</em></a>
                     @foreach (var x in entries)
                     {
-                        <a class="slot @x.Channel" href="@Link(x)" title="@x.Channel · @Label(x.State)">
+                        <a class="slot @x.Channel" href="@Link(x)" title="@x.Channel · @Status(x)">
                             <small>@x.Time.ToString("HH:mm") · @x.Channel</small>@x.Title
                         </a>
                     }
                 </div>
             }
         </div>
-        <p>Planned times in SAST · Open a date to add content. Publishing is manual.</p>
+        <p>Planned times in SAST · Open a date to add content. Planned times do not send posts. Use the Tuesday outbox to publish.</p>
     }
     else if (Active is "studio" or "reviews")
     {
@@ -252,7 +282,7 @@
             @foreach (var x in gallery)
             {
                 <a href="@Link(x)">
-                    <div class="cover">@Art(x)<span class="badge @x.State">@Label(x.State)</span></div>
+                    <div class="cover">@Art(x)<span class="badge @x.State">@Status(x)</span></div>
                     <div class="caption">
                         <small>@x.Channel · @Schedule(x)</small>
                         <h2>@x.Title</h2>
@@ -274,7 +304,7 @@
             <article><p>Campaign spend</p><strong>@Money(spend)</strong><p>of @Money(budget) planned</p></article>
             <article><p>Leads generated</p><strong>@leads.ToString("N0",CultureInfo.InvariantCulture)</strong><p>@(leads == 0 ? "No leads recorded" : Money(spend/leads) + " per lead")</p></article>
             <article><p>Click-through rate</p><strong>@Rate(clicks, views)</strong><p>@clicks.ToString("N0",CultureInfo.InvariantCulture) clicks</p></article>
-            <article><p>Published content</p><strong>@items.Count(x => x.State == CreativeState.Published)</strong><p>@items.Count total items</p></article>
+            <article><p>Published content</p><strong>@items.Count(x => x.State == CreativeState.Published && !manual.Contains(x.Id))</strong><p>@items.Count total items</p></article>
         </div>
         @if (Active == "overview")
         {
@@ -338,6 +368,9 @@
     private DateOnly month, first;
     private string? error;
     private Creative? current;
+    private Delivery? delivery;
+    private HashSet<Guid> manual = [];
+    private string Status(Creative c) => manual.Contains(c.Id) ? "Unverified" : Label(c.State);
     private List<Creative> items = [];
     private List<Deal> deals = [];
     private List<CreativeReview> history = [];
@@ -366,6 +399,7 @@
         current = items.Find(x => x.Id == Id);
         if (get && current != null) Decision.Revision = current.Revision;
         if (!Desk.Team) return;
+        manual = await Desk.ManualPublications.ToHashSetAsync();
         campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(x => x.Start).ToDictionaryAsync(x => x.Id);
         if (View == "overview") deals = await Db.Set<Deal>().AsNoTracking().ToListAsync();
         if (View == "campaign" && Id != null && !campaigns.ContainsKey(Id.Value)) error = "Campaign unavailable.";
@@ -377,6 +411,8 @@
         }
         if (View == "edit" && current != null)
         {
+            delivery = await Deliveries.Outbox.AsNoTracking().Where(d => d.CreativeId == current.Id)
+                .OrderByDescending(d => d.Created).FirstOrDefaultAsync();
             guests = await Desk.PartnersAsync();
             history = await Db.Set<CreativeReview>().Where(r => r.CreativeId == Id).OrderByDescending(r => r.Revision).ToListAsync();
             var participantIds = history.Select(r => r.ActorId)
@@ -429,6 +465,16 @@
     {
         if (Id == null) return;
         var action = (await Http.Request.ReadFormAsync())["action"].ToString();
+        if (action == "queue")
+        {
+            try
+            {
+                error = await Deliveries.QueueAsync(Channel.LinkedIn, new DraftInput { Revision = Decision.Revision }, Id, null);
+                if (error == null) Nav.NavigateTo($"/integrations?view=outbox&id={Deliveries.QueuedId}");
+            }
+            catch (DbUpdateException) { error = "Check the outbox for an existing request."; }
+            return;
+        }
         error = await Desk.ActAsync(Id.Value,Decision.Revision,action,Decision.Reviewer,Decision.Note);
         if (error == null) Nav.NavigateTo(Desk.Guest ? "/marketing" : $"/marketing?view=edit&id={Id}");
     }

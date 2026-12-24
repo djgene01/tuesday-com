@@ -6,10 +6,19 @@ Open /marketing as a member or admin. The MarketingHub migration adds campaigns,
 2. Open the campaign to brief the campaign strategist, SEO specialist, social strategist or content editor. Review the prompt before submitting to Hermes. Use a saved expert response from your private review screen to prefill a new creative. Select the destination campaign and edit the copy before saving. A saved creative becomes visible to the internal team.
 3. Create content with a channel, South African date and time and optional PNG or JPEG up to 3 MB. Inspect the saved preview. An item holds one image. Older images remain available to staff in saved revisions. Uploaded bytes retain original metadata, so remove sensitive metadata before uploading.
 4. Choose internal review or one existing guest. Guests visit /marketing after signing in. Review access is independent of board grants and exposes the saved creative, channel and time. No review emails are sent. Any internal member can decide an internal review. An assigned partner review requires that guest's decision. Withdraw the request to revoke access before a decision. Previously downloaded copies cannot be recalled.
-5. A change request requires feedback. Saving edits returns the content to draft. Review history includes staff-only snapshots from the PartnerWorkspace migration onward. See [partner workspaces](partners.md) for access rules and notifications. After approval, publish on the selected platform and mark the item published in Tuesday. Calendar entries do not dispatch posts.
+5. A change request requires feedback. Saving edits returns the content to draft. Review history includes staff-only snapshots from the PartnerWorkspace migration onward. See [partner workspaces](partners.md) for access rules and notifications. After approval, queue a supported social post for delivery through Tuesday. Calendar entries do not dispatch posts.
 6. Executive overview shows lifetime campaign spend, leads, spend per lead and clicks divided by impressions. It also shows the company's open and weighted pipeline and monthly wins. Revenue is not attributed to individual campaigns.
 
 Run scripts/test-portal.ps1 for automated tests. Before use with customers, verify your partner identities, test withdrawal with separate signed-in accounts and configure your own Hermes service as described in phase-3.md.
+
+## Publish through Tuesday
+
+1. Open the approved LinkedIn post in **Marketing → Creative studio**. Choose **Queue for LinkedIn**. The saved revision, including its optional image, goes to **Integrations → Outbox**. The agent can also queue this revision through MCP.
+2. An admin checks the author, copy, attached image and publication rights in Tuesday. Tick the confirmation and select **Approve & publish**. A profile and company Page are separate destinations. If the account changed, cancel and prepare a fresh request.
+3. Tuesday uploads the image through the [LinkedIn Images API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api) and creates the post through the [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api). Check the outbox result and review history for the returned post ID. A creation receipt does not guarantee feed visibility.
+4. If the provider rejects the request, resolve the error in Tuesday and queue again. If the outcome is **Uncertain** or the request stays in **Sending**, do not duplicate the post. Check for an existing publication first.
+
+Older social posts marked manually appear as **Unverified**. If the post never went live, an admin can choose **Restore approval without sending**. Tuesday checks that the previous approved copy and image match and that no unresolved or accepted delivery exists. The correction stays in the review history. Queue the restored revision separately.
 
 ## Image studio
 

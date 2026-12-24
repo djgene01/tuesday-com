@@ -67,7 +67,7 @@
                 </div>
                 @if (ChannelGateway.Social(channel))
                 {
-                    <p>Choose approved copy from Marketing. Existing attachments stay private. Facebook and LinkedIn publish text only.</p>
+                    <p>Choose approved copy from Marketing. LinkedIn includes the approved image. Facebook sends text only. Instagram requires a public JPEG link.</p>
                     @foreach (var c in sources)
                     { <a class="lead @(source?.Id == c.Id ? "chosen" : "")" href="/integrations?view=compose&via=@channel&creative=@c.Id">@c.Title <span>@c.Day.ToString("dd MMM") →</span></a> }
                     @if (sources.Count == 0) { <a class="lead" href="/marketing">Get copy approved in Marketing →</a> }
@@ -79,6 +79,8 @@
                         @if (source != null)
                         {
                             <div class="message">@source.Copy</div>
+                            @if (channel == Channel.LinkedIn && source.AssetId != null)
+                            { <img class="post-image" alt="Approved LinkedIn image" src="/marketing/assets/@source.AssetId" /> }
                             @if (channel == Channel.Instagram) { <label>Public JPEG link<InputText type="url" @bind-Value="Draft.Image" required maxlength="1500" /></label> }
                         }
                         else
@@ -112,7 +114,9 @@
                     <h3>@(job.Recipient.Length == 0 ? "Public post" : "To " + job.Recipient)</h3>
                     @if (job.Subject.Length > 0) { <strong>@job.Subject</strong> }
                     <div class="message">@job.Body</div>
-                    @if (job.Image.Length > 0) { <p>Instagram will retrieve this JPEG at send time. Verify the link and image rights.</p><a href="@job.Image" target="_blank" rel="noreferrer noopener">@job.Image</a> }
+                    @if (job.Channel == Channel.LinkedIn && Guid.TryParse(job.Image, out var asset))
+                    { <img class="post-image" alt="Image included in this LinkedIn post" src="/marketing/assets/@asset" /> }
+                    @if (job.Channel == Channel.Instagram && job.Image.Length > 0) { <p>Instagram will retrieve this JPEG at send time. Verify the link and image rights.</p><a href="@job.Image" target="_blank" rel="noreferrer noopener">@job.Image</a> }
                     @if (job.CreativeId != null) { <a class="lead" href="/marketing?view=edit&id=@job.CreativeId">Open creative →</a> }
                     @if (job.DealId != null) { <a class="lead" href="/sales?id=@job.DealId">Open deal →</a> }
                 </section>
@@ -245,7 +249,7 @@
     {
         Channel.Outlook => "Outlook email and deal follow-ups", Channel.Gmail => "Gmail messages and sales follow-ups",
         Channel.WhatsApp => "Replies to active customer conversations", Channel.Instagram => "Approved captions with a public JPEG",
-        Channel.LinkedIn => "Approved text posts for your professional feed", _ => "Approved text updates for a Facebook Page"
+        Channel.LinkedIn => "Approved posts with an optional image for your professional feed", _ => "Approved text updates for a Facebook Page"
     };
     private RenderFragment DraftLink(Channel c) => @<div>
         @{ var role = choices.Single(x => x.Channel == c).Expert; }
@@ -331,7 +335,7 @@
         try
         {
             error = await Desk.QueueAsync(channel, Draft, Creative, Deal);
-            if (error == null) Nav.NavigateTo("/integrations?view=outbox");
+            if (error == null) Nav.NavigateTo($"/integrations?view=outbox&id={Desk.QueuedId}");
         }
         catch (DbUpdateException) { error = "Could not queue this revision. Check the outbox."; }
     }

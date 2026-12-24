@@ -100,7 +100,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         return string.Concat(text.Select(c => special.Contains(c) ? "\\" + c : c.ToString()));
     }
 
-    internal async Task<DispatchResult> SendAsync(Delivery job)
+    internal async Task<DispatchResult> SendAsync(Delivery job, CreativeImage? image = null)
     {
         var channel = job.Channel;
         var s = Section(channel);
@@ -155,9 +155,42 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                     break;
                 case Channel.LinkedIn:
                     endpoint = "https://api.linkedin.com/rest/posts";
-                    payload = new { author = account, commentary = Commentary(job.Body), visibility = "PUBLIC",
-                        distribution = new { feedDistribution = "MAIN_FEED", targetEntities = Array.Empty<string>(),
-                            thirdPartyDistributionChannels = Array.Empty<string>() }, lifecycleState = "PUBLISHED" };
+                    var post = new Dictionary<string, object>
+                    {
+                        ["author"] = account, ["commentary"] = Commentary(job.Body), ["visibility"] = "PUBLIC",
+                        ["distribution"] = new { feedDistribution = "MAIN_FEED", targetEntities = Array.Empty<string>(),
+                            thirdPartyDistributionChannels = Array.Empty<string>() },
+                        ["lifecycleState"] = "PUBLISHED"
+                    };
+                    if (job.Image != (image?.Id.ToString() ?? ""))
+                        return new(DeliveryState.Rejected, "LinkedIn attachment unavailable. No post sent.");
+                    if (image != null)
+                    {
+                        if (image.TenantId != job.TenantId || image.Mime is not ("image/png" or "image/jpeg") ||
+                            image.Bytes.Length is 0 or > 3145728)
+                            return new(DeliveryState.Rejected, "Invalid LinkedIn image. No post sent.");
+                        using var init = await Call("https://api.linkedin.com/rest/images?action=initializeUpload",
+                            new { initializeUploadRequest = new { owner = account } });
+                        if (!init.IsSuccessStatusCode)
+                            return new(DeliveryState.Rejected, $"LinkedIn could not start the image upload (HTTP {(int)init.StatusCode}). Check posting permissions and API version. No post sent.");
+                        var info = (await init.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("value");
+                        var urn = info.GetProperty("image").GetString() ?? "";
+                        if (!Regex.IsMatch(urn, @"\Aurn:li:image:[A-Za-z0-9_-]{1,200}\z") ||
+                            !Uri.TryCreate(info.GetProperty("uploadUrl").GetString(), UriKind.Absolute, out var upload) ||
+                            upload.Scheme != "https" || upload.IdnHost != "www.linkedin.com" || !upload.IsDefaultPort ||
+                            upload.UserInfo != "" || upload.Fragment != "" ||
+                            !upload.AbsolutePath.StartsWith("/dms-uploads/", StringComparison.Ordinal))
+                            return new(DeliveryState.Rejected, "LinkedIn returned an invalid upload destination. No post sent.");
+                        using var put = new HttpRequestMessage(HttpMethod.Put, upload);
+                        put.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                        put.Content = new ByteArrayContent(image.Bytes);
+                        put.Content.Headers.ContentType = new(image.Mime);
+                        using var uploaded = await http.SendAsync(put, ct);
+                        if (!uploaded.IsSuccessStatusCode)
+                            return new(DeliveryState.Rejected, $"LinkedIn image upload failed (HTTP {(int)uploaded.StatusCode}). No post sent.");
+                        post["content"] = new { media = new { id = urn } };
+                    }
+                    payload = post;
                     break;
                 case Channel.Instagram:
                     using (var container = await Call($"{graph}/{account}/media", new { image_url = job.Image, caption = job.Body }))
@@ -184,13 +217,39 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
 
             publishing = true;
             using var result = await Call(endpoint, payload);
+            if (result.IsSuccessStatusCode && channel == Channel.LinkedIn)
+            {
+                if (result.StatusCode == System.Net.HttpStatusCode.Created &&
+                    result.Headers.TryGetValues("x-restli-id", out var ids) && ids.ToArray() is [var id] &&
+                    Regex.IsMatch(id, @"\Aurn:li:(share|ugcPost):[0-9]{1,30}\z"))
+                    return new(DeliveryState.Accepted, $"LinkedIn created the post (HTTP 201). Post ID {id}");
+                return new(DeliveryState.Uncertain, $"LinkedIn returned HTTP {(int)result.StatusCode} without a verified creation receipt. Do not resend.");
+            }
+            if (result.IsSuccessStatusCode && Social(channel))
+            {
+                var id = await Field(result, "id", ct);
+                if (!Regex.IsMatch(id, @"\A[0-9_]{1,80}\z")) throw new JsonException();
+                return new(DeliveryState.Accepted, $"{channel} created the post. Post ID {id}");
+            }
             if (result.IsSuccessStatusCode)
                 return new(DeliveryState.Accepted, $"Provider accepted the request (HTTP {(int)result.StatusCode}).");
+            if (channel == Channel.LinkedIn && (int)result.StatusCode is >= 400 and < 500 and not 408)
+            {
+                var advice = (int)result.StatusCode switch
+                {
+                    401 => "Reconnect LinkedIn in Setup guide.",
+                    403 => "Check the publishing permission and author account.",
+                    426 => "Update the LinkedIn API month in Setup guide.",
+                    429 => "Wait for the account rate limit to reset.",
+                    _ => "Check the approved copy, attachment and author. Check for duplicates before queuing again."
+                };
+                return new(DeliveryState.Rejected, $"LinkedIn declined the post (HTTP {(int)result.StatusCode}). {advice}");
+            }
             return (int)result.StatusCode is >= 400 and < 500 and not 408
                 ? new(DeliveryState.Rejected, $"Provider declined the request (HTTP {(int)result.StatusCode}).")
                 : new(DeliveryState.Uncertain, "Check the provider before taking further action.");
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or FormatException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
         {
             return publishing ? new(DeliveryState.Uncertain, "No reliable confirmation. Check the provider before taking further action.")
                 : new(DeliveryState.Rejected, "Preparation failed. Check credentials and media settings.");

@@ -231,16 +231,123 @@ public sealed class IntegrationHubTests : IDisposable
         Assert.False(ChannelGateway.SafeImage("https://cdn.example.com/private.jpg?key=abc"));
     }
 
+    private async Task<(Creative Post, Delivery Job)> LinkedInWithImage()
+    {
+        var asset = new CreativeImage { TenantId = company, Bytes = [255, 216, 255, 217], Mime = "image/jpeg" };
+        var post = new Creative { TenantId = company, Channel = "LinkedIn", State = CreativeState.Approved,
+            Copy = "Reviewed content", AssetId = asset.Id, Revision = 7 };
+        db.AddRange(post, asset);
+        await db.SaveChangesAsync();
+        var marketing = new MarketingDesk(db, caller);
+        Assert.NotNull(await marketing.ActAsync(post.Id, 7, "published", null, null));
+        var form = new DraftInput { Revision = 7, Body = "Untrusted", Image = "https://other.example/fake.jpg" };
+        Assert.Null(await desk.QueueAsync(Channel.LinkedIn, form, post.Id, null));
+        Assert.NotNull(await desk.QueueAsync(Channel.LinkedIn, form, post.Id, null));
+        var job = await desk.Outbox.SingleAsync();
+        Assert.Equal(asset.Id.ToString(), job.Image);
+        Assert.Equal(DeliveryState.Review, job.State);
+        Assert.Empty(transport.Requests);
+        return (post, job);
+    }
+
+    [Fact]
+    public async Task OnlyAConfirmedLinkedInReceiptPublishesTheApprovedImageAndCopy()
+    {
+        var (post, job) = await LinkedInWithImage();
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(3, transport.Requests.Count);
+        Assert.Contains("urn:li:organization:123", transport.Requests[0].Body);
+        Assert.Equal("www.linkedin.com", transport.Requests[1].Url.Host);
+        Assert.Equal(new byte[] { 255, 216, 255, 217 }, transport.Upload);
+        Assert.Contains("urn:li:image:approved", transport.Requests[2].Body);
+        Assert.Contains(post.Copy, transport.Requests[2].Body);
+        Assert.Contains("urn:li:share:123", job.Result);
+        Assert.Equal(CreativeState.Published, post.State);
+        Assert.Equal(DeliveryState.Accepted, job.State);
+        Assert.Equal(2, await db.Set<CreativeReview>().CountAsync());
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(3, transport.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("missing", DeliveryState.Uncertain, CreativeState.Uncertain, 3)]
+    [InlineData("server", DeliveryState.Uncertain, CreativeState.Uncertain, 3)]
+    [InlineData("denied", DeliveryState.Rejected, CreativeState.Approved, 3)]
+    [InlineData("unsafe", DeliveryState.Rejected, CreativeState.Approved, 1)]
+    [InlineData("upload", DeliveryState.Rejected, CreativeState.Approved, 2)]
+    public async Task LinkedInFailuresPreserveDeliveryEvidence(string failure, DeliveryState result, CreativeState state, int requests)
+    {
+        var (post, job) = await LinkedInWithImage();
+        transport.Failure = failure;
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(state, post.State);
+        Assert.Equal(result, job.State);
+        Assert.Equal(requests, transport.Requests.Count);
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        if (state == CreativeState.Uncertain)
+            Assert.NotNull(await desk.QueueAsync(Channel.LinkedIn, new DraftInput { Revision = post.Revision }, post.Id, null));
+        Assert.Equal(requests, transport.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ManualLinkedInStatusCanBeRestoredOnlyByAdminWithAnIdenticalApprovalAndNoDelivery()
+    {
+        var post = new Creative { TenantId = company, Channel = "LinkedIn", State = CreativeState.Published,
+            Copy = "Caption", Revision = 8 };
+        db.Add(post);
+        db.Add(new CreativeReview { TenantId = company, CreativeId = post.Id, Channel = "LinkedIn",
+            State = CreativeState.Published, Revision = 8, Note = "Publication confirmed manually" });
+        await db.SaveChangesAsync();
+        var marketing = new MarketingDesk(db, caller);
+        Assert.Contains(post.Id, await marketing.ManualPublications.ToListAsync());
+        Assert.NotNull(await marketing.ActAsync(post.Id, 8, "restore", null, null));
+        db.Add(new CreativeReview { TenantId = company, CreativeId = post.Id, Channel = "LinkedIn",
+            Copy = "Caption", State = CreativeState.Approved, Revision = 7 });
+        await db.SaveChangesAsync();
+        caller.Resolve(company, Guid.NewGuid(), TenantRole.Member);
+        Assert.NotNull(await marketing.ActAsync(post.Id, 8, "restore", null, null));
+        caller.Resolve(company, admin, TenantRole.Admin);
+        Assert.Null(await marketing.ActAsync(post.Id, 8, "restore", null, null));
+        Assert.Equal(CreativeState.Approved, post.State);
+        Assert.Empty(await marketing.ManualPublications.ToListAsync());
+        Assert.Empty(await desk.Outbox.ToListAsync());
+        Assert.Empty(transport.Requests);
+    }
+
     private sealed class Traffic : HttpMessageHandler
     {
         public readonly List<(Uri Url, string Body, string? Auth)> Requests = [];
         public bool Timeout;
+        public byte[]? Upload;
+        public string Failure = "";
         public HttpStatusCode Status = HttpStatusCode.OK;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var url = request.RequestUri!;
             Requests.Add((url, request.Content == null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.ToString()));
             if (Timeout) throw new TaskCanceledException();
+            if (url.AbsolutePath == "/rest/images")
+            {
+                var host = Failure == "unsafe" ? "other.example" : "www.linkedin.com";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
+                    new { value = new { uploadUrl = $"https://{host}/dms-uploads/abc", image = "urn:li:image:approved" } }) };
+            }
+            if (request.Method == HttpMethod.Put)
+            {
+                Upload = await request.Content!.ReadAsByteArrayAsync(token);
+                return new HttpResponseMessage(Failure == "upload" ? HttpStatusCode.Forbidden : HttpStatusCode.Created);
+            }
+            if (url.AbsolutePath == "/rest/posts")
+            {
+                var response = new HttpResponseMessage(Failure switch
+                {
+                    "server" => HttpStatusCode.ServiceUnavailable,
+                    "denied" => HttpStatusCode.Forbidden,
+                    _ => HttpStatusCode.Created
+                });
+                if (Failure != "missing") response.Headers.Add("x-restli-id", "urn:li:share:123");
+                return response;
+            }
             var body = url.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)
                 ? """{"access_token":"refreshed"}""" : """{"id":"777","status_code":"FINISHED"}""";
             return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

@@ -74,12 +74,17 @@ public sealed partial class MainAgent
         {
             var term = a.Term;
             var id = a.Optional("id");
+            var manual = Get<MarketingDesk>().ManualPublications;
             var q = Get<MarketingDesk>().Visible.AsNoTracking().Where(x => (id == null || x.Id == id) && x.Title.ToLower().Contains(term));
             if (a.Optional("campaign_id") is Guid campaign) q = q.Where(x => x.CampaignId == campaign);
             if (a.Has("state"))
             {
-                var state = Enum.Parse<CreativeState>(a.Text("state"));
-                q = q.Where(x => x.State == state);
+                if (a.Text("state") == "Unverified") q = q.Where(x => manual.Contains(x.Id));
+                else
+                {
+                    var state = Enum.Parse<CreativeState>(a.Text("state"));
+                    q = q.Where(x => x.State == state && !manual.Contains(x.Id));
+                }
             }
             return a.Page(await q.OrderByDescending(x => x.Day).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
                 .Select(x => new
@@ -87,7 +92,7 @@ public sealed partial class MainAgent
                     x.Id,
                     x.Title,
                     x.CampaignId,
-                    x.State,
+                    state = manual.Contains(x.Id) ? "Unverified" : x.State.ToString(),
                     x.Revision,
                     x.Day,
                     x.Time,
@@ -96,7 +101,7 @@ public sealed partial class MainAgent
                     hasImage = x.AssetId != null,
                     copy = id == null ? null : x.Copy
                 }).ToListAsync(ct));
-        }, Search, Id("id", false), Id("campaign_id", false), Choice("state", Enum.GetNames<CreativeState>()), Take, Offset);
+        }, Search, Id("id", false), Id("campaign_id", false), Choice("state", [.. Enum.GetNames<CreativeState>(), "Unverified"]), Take, Offset);
         Add("save_content", "Create a marketing draft with campaign_id, title, copy, day and channel. Attach a Ready generated image via image_id. Patch by id and revision. Editing resets approval. Never publishes.", true, async a =>
         {
             var id = a.Optional("id");

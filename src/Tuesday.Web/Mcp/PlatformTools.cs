@@ -92,9 +92,9 @@ public sealed partial class MainAgent
                 q = q.Where(x => x.State == state);
             }
             return a.Page(await q.OrderByDescending(x => x.Created).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
-                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId }).ToListAsync(ct));
+                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.Result }).ToListAsync(ct));
         }, Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
-        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. Instagram requires image URL.", true, async a =>
+        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn includes the approved image. Instagram requires image URL.", true, async a =>
         {
             var channel = Enum.Parse<Channel>(a.Text("channel"));
             var form = new DraftInput
@@ -106,7 +106,7 @@ public sealed partial class MainAgent
                 Revision = a.Int("revision")
             };
             Saved(await Get<IntegrationDesk>().QueueAsync(channel, form, a.Optional("creative_id"), a.Optional("deal_id")));
-            return new { id = Tracked<Delivery>().Id, status = "Review", link = "/integrations?view=outbox" };
+            return new { id = Tracked<Delivery>().Id, status = "Review", link = "/integrations?view=outbox&id=" + Tracked<Delivery>().Id };
         }, Choice("channel", Enum.GetNames<Channel>(), true), S("recipient", 254), S("subject", 160), S("body", 6000),
             Id("creative_id", false), Id("deal_id", false), N("revision"), S("image", 2048));
         Add("academy", "Find training guides and portal routes. Pass a lesson id for the steps.", false, a =>

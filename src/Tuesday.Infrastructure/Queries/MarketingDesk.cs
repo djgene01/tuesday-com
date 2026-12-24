@@ -10,6 +10,13 @@ namespace Tuesday.Infrastructure.Queries;
 public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
 {
     public static readonly string[] Channels = ["Instagram", "LinkedIn", "Email", "Website", "Facebook", "TikTok", "Other"];
+    public static readonly string[] DeliveryChannels = ["LinkedIn", "Facebook", "Instagram"];
+    public IQueryable<Guid> ManualPublications => db.Set<CreativeReview>()
+        .Where(r => Team && r.Note == "Publication confirmed manually" && r.State == CreativeState.Published &&
+            db.Set<Creative>().Any(c => c.Id == r.CreativeId && c.State == CreativeState.Published &&
+                c.Revision == r.Revision && DeliveryChannels.Contains(c.Channel)))
+        .Select(r => r.CreativeId);
+
     public bool Team => tenant.IsResolved && tenant.Role is TenantRole.Member or TenantRole.Admin;
     public bool Guest => tenant.IsResolved && tenant.Role == TenantRole.Guest;
 
@@ -64,7 +71,7 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
         if (!Team) return "Access denied.";
         var c = id == null ? new Creative { TenantId = tenant.TenantId!.Value, CampaignId = input.CampaignId }
             : await Visible.SingleOrDefaultAsync(x => x.Id == id);
-        if (c == null || c.Revision != input.Revision || c.State is CreativeState.Published or CreativeState.Review)
+        if (c == null || c.Revision != input.Revision || c.State is not (CreativeState.Draft or CreativeState.Changes or CreativeState.Approved))
             return "Item changed or locked. Refresh to continue.";
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 140 || string.IsNullOrWhiteSpace(input.Copy) ||
             input.Copy.Length > 6000 || !Channels.Contains(input.Channel)) return "Check the title, channel and copy.";
@@ -134,7 +141,17 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
                         action == "approve" ? "Creative approved" : "Changes requested",
                         "Open the review history to see the decision and feedback.");
                 return await RecordAsync(c, note);
-            case "published" when Team && c.State == CreativeState.Approved:
+            case "restore" when tenant.Role == TenantRole.Admin && c.State == CreativeState.Published:
+                if (!await ManualPublications.ContainsAsync(c.Id) ||
+                    await db.Set<Delivery>().AnyAsync(d => d.CreativeId == c.Id &&
+                        d.State != DeliveryState.Cancelled && d.State != DeliveryState.Rejected) ||
+                    !await db.Set<CreativeReview>().AnyAsync(r => r.CreativeId == c.Id &&
+                        r.Revision == c.Revision - 1 && r.State == CreativeState.Approved &&
+                        r.Channel == c.Channel && r.Copy == c.Copy && r.AssetId == c.AssetId && r.Title == c.Title))
+                    return "Check the outbox and approved revision before restoring this post.";
+                c.State = CreativeState.Approved;
+                return await RecordAsync(c, "Manual status corrected. Original approval restored. No post sent.");
+            case "published" when Team && c.State == CreativeState.Approved && !DeliveryChannels.Contains(c.Channel):
                 c.State = CreativeState.Published;
                 return await RecordAsync(c, "Publication confirmed manually");
             default: return "This action is not available.";
@@ -158,7 +175,25 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
         db.Notifications.RemoveRange(requests);
     }
 
-    private async Task<string?> RecordAsync(Creative c, string note)
+    // Persist these changes together with the outbox claim or receipt in the caller's SaveChanges.
+    public void RecordDelivery(Creative c, Delivery job)
+    {
+        if (tenant.Role != TenantRole.Admin || job.Reviewer != tenant.UserId || job.CreativeId != c.Id ||
+            c.TenantId != tenant.TenantId || job.TenantId != c.TenantId || job.Channel.ToString() != c.Channel ||
+            job.Body != c.Copy || !DeliveryChannels.Contains(c.Channel))
+            throw new InvalidOperationException("Invalid social delivery.");
+        c.State = (c.State, job.State) switch
+        {
+            (CreativeState.Approved, DeliveryState.Sending) when c.Revision == job.SourceRevision => CreativeState.Publishing,
+            (CreativeState.Publishing, DeliveryState.Accepted) => CreativeState.Published,
+            (CreativeState.Publishing, DeliveryState.Rejected) => CreativeState.Approved,
+            (CreativeState.Publishing, DeliveryState.Uncertain) => CreativeState.Uncertain,
+            _ => throw new InvalidOperationException("Invalid delivery transition.")
+        };
+        Snapshot(c, job.State == DeliveryState.Sending ? $"Approved for delivery through Tuesday to {job.Channel}." : job.Result);
+    }
+
+    private void Snapshot(Creative c, string note)
     {
         db.Add(new CreativeReview
         {
@@ -167,7 +202,12 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
             Title = c.Title, Copy = c.Copy, Channel = c.Channel, Day = c.Day, Time = c.Time,
             ReviewerId = c.ReviewerId, AssetId = c.AssetId
         });
-        return await CommitAsync();
+    }
+
+    private Task<string?> RecordAsync(Creative c, string note)
+    {
+        Snapshot(c, note);
+        return CommitAsync();
     }
 
     private async Task<string?> CommitAsync()

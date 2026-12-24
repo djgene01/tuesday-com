@@ -70,6 +70,12 @@ Use `query` to find a name, then use the returned ID. A detail lookup can includ
 3. Once `Ready`, use `tuesday_get_image` with the same ID for the image in `content[0]`. An image-capable agent can use it in a document. The link in `structuredContent` requires the owner’s portal session.
 4. To attach the image, pass the ID as `image_id` to `tuesday_save_content` with the normal draft fields or the existing post ID and current revision. Saving creates a team-visible copy for review. No post is published.
 
+### Queue a LinkedIn post
+
+Use `tuesday_list_content` to find the approved revision. For an authorised publication request call `tuesday_queue_delivery` with `{"channel":"LinkedIn","creative_id":"<id>","revision":7}`, substituting the actual ID and revision. Tuesday selects the saved copy and image. Give the admin the returned outbox link to confirm publication inside Tuesday.
+
+Inspect `tuesday_list_outbox` for the matching creative ID, source revision and provider result. A queued request is still waiting for approval. For **Unverified**, open the original creative in Tuesday to review the old manual status. Avoid retries for **Sending** or **Uncertain**. Never fall back to posting outside Tuesday.
+
 ### Example agent workflow
 
 1. Call `tuesday_list_agents` with `{"agent":"Marketing Director"}`. Inspect its current model, mission and schedule. Use `tuesday_list_models` for available model identifiers.

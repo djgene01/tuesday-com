@@ -121,3 +121,5 @@
 .hub-admin .oauth-box form{margin-top:12px}
 .hub-admin .oauth-box input,.hub-admin .oauth-box select{min-width:0;max-width:100%}
 @media(max-width:600px){.hub-admin .oauth-box{padding:14px}.hub-admin .oauth-box ol{padding-left:18px}}
+
+.post-image{display:block;width:100%;max-height:420px;object-fit:contain;margin:16px auto;border-radius:12px;background:#f5f5fb}

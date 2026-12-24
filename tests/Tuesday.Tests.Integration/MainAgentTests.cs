@@ -7,6 +7,7 @@ using Tuesday.Domain.Tenancy;
 using Tuesday.Domain.Workspaces;
 using Tuesday.Infrastructure.Automations;
 using Tuesday.Infrastructure.Persistence;
+using Tuesday.Infrastructure.Queries;
 using Tuesday.Web.Mcp;
 using Tuesday.Web;
 using Microsoft.Extensions.Configuration;
@@ -35,7 +36,13 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     {
         tenant.Clear();
         await using var provider = new ServiceCollection().AddLogging().AddScoped(_ => CreateDbContext())
-            .AddSingleton<ITenantContext>(tenant).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton<ITenantContext>(tenant)
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"Integrations:Tenants:{company}:LinkedIn:Account"] = "urn:li:person:test",
+                [$"Integrations:Tenants:{company}:LinkedIn:Version"] = "202606"
+            }).Build())
+            .AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -87,6 +94,39 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         Assert.Equal("image", image.GetProperty("type").GetString());
         Assert.Equal("image/png", image.GetProperty("mimeType").GetString());
         Assert.Equal("AQID", image.GetProperty("data").GetString());
+    }
+
+    [Fact]
+    public async Task AgentDistinguishesManualStatusFromDeliveryAndCanOnlyQueueApprovedContent()
+    {
+        var token = await Issue(true);
+        await using var db = CreateDbContext();
+        var post = new Creative { TenantId = company, Channel = "LinkedIn", Copy = "Example", Revision = 4,
+            State = CreativeState.Published };
+        db.Add(post);
+        db.Add(new CreativeReview { TenantId = company, CreativeId = post.Id, State = CreativeState.Published,
+            Revision = 4, Note = "Publication confirmed manually" });
+        await db.SaveChangesAsync();
+
+        async Task<JsonElement> Call(string tool, object args) => (await Rpc(token, "tools/call",
+            new { name = "tuesday_" + tool, arguments = args })).GetProperty("result");
+        var manual = await Call("list_content", new { state = "Unverified" });
+        Assert.Equal("Unverified", manual.GetProperty("structuredContent").GetProperty("items")[0].GetProperty("state").GetString());
+        var published = await Call("list_content", new { state = "Published" });
+        Assert.Equal(0, published.GetProperty("structuredContent").GetProperty("items").GetArrayLength());
+
+        tenant.Resolve(company, owner, TenantRole.Admin);
+        var approved = new Creative { TenantId = company, Channel = "LinkedIn", Copy = "Approved", Revision = 3,
+            State = CreativeState.Approved };
+        db.Add(approved);
+        await db.SaveChangesAsync();
+        var queued = await Call("queue_delivery", new { channel = "LinkedIn", creative_id = approved.Id, revision = 3 });
+        var data = queued.GetProperty("structuredContent");
+        Assert.Equal("Review", data.GetProperty("status").GetString());
+        Assert.EndsWith(data.GetProperty("id").GetString()!, data.GetProperty("link").GetString());
+        var outbox = (await Call("list_outbox", new { })).GetProperty("structuredContent").GetProperty("items");
+        Assert.Equal("Review", outbox[0].GetProperty("state").GetString());
+        Assert.Equal(3, outbox[0].GetProperty("sourceRevision").GetInt32());
     }
 
     [Fact]

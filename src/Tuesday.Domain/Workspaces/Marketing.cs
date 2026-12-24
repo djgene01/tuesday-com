@@ -18,7 +18,7 @@ public sealed class Campaign : ITenantOwned
     public int Revision { get; set; }
 }
 
-public enum CreativeState { Draft, Review, Changes, Approved, Published }
+public enum CreativeState { Draft, Review, Changes, Approved, Published, Publishing, Uncertain }
 
 public sealed class Creative : ITenantOwned
 {

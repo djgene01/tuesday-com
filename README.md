@@ -82,7 +82,7 @@ Admins can choose from 11 services in [**Integrations → Setup guide**](docs/sc
 | Workflow | How it works |
 | --- | --- |
 | Email and WhatsApp | Prepare messages for Google Workspace, Microsoft 365 or WhatsApp Business. Deal follow-up rules can queue email drafts. |
-| Social publishing | Prepare approved content for LinkedIn, Facebook or Instagram. An admin reviews the destination and content in **Outbox** before sending. |
+| Social publishing | Queue approved copy and an optional image for LinkedIn, text for Facebook or a caption and public JPEG for Instagram. An admin confirms publication in **Outbox**. Tuesday records the returned post ID in Marketing. |
 | Incoming leads | Submit an authenticated website enquiry with a stable event ID to avoid duplicate deals on retries. |
 | Hermes webhook | Send an outbox summary to a configured private Hermes gateway. |
 | Board automation | React to cell changes, dates and updates with conditions, status changes, dates, notifications and signed webhooks. |
@@ -160,8 +160,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 94 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **240** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 102 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **248** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

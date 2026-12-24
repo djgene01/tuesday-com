@@ -30,6 +30,7 @@ public sealed class RuleInput
 
 public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, ChannelGateway gateway)
 {
+    public Guid? QueuedId { get; private set; }
     public bool Admin => tenant.IsResolved && tenant.Role == TenantRole.Admin;
     private bool Team => tenant.IsResolved && tenant.Role is TenantRole.Admin or TenantRole.Member;
     public IQueryable<Delivery> Outbox => db.Set<Delivery>().Where(x => Team && (Admin || x.Creator == tenant.UserId));
@@ -65,7 +66,8 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             var source = await Approved.AsNoTracking().SingleOrDefaultAsync(c => c.Id == creative);
             if (source == null || source.Revision != form.Revision || source.Channel != channel.ToString() || deal != null)
                 return "Choose approved copy for this channel again.";
-            form = new DraftInput { Body = source.Copy, Revision = source.Revision, Image = form.Image };
+            form = new DraftInput { Body = source.Copy, Revision = source.Revision,
+                Image = channel == Channel.LinkedIn ? source.AssetId?.ToString() ?? "" : form.Image };
             origin = $"creative/{source.Id}/{source.Revision}";
         }
         else if (creative != null) return "Invalid source.";
@@ -95,10 +97,11 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             Channel = channel, Account = account, Body = input.Body,
             Recipient = ChannelGateway.Social(channel) ? "" : input.Recipient,
             Subject = ChannelGateway.Mail(channel) ? input.Subject : "",
-            Image = channel == Channel.Instagram ? input.Image : "",
+            Image = channel is Channel.Instagram or Channel.LinkedIn ? input.Image : "",
             CreativeId = creative, DealId = deal, SourceRevision = origin == null ? null : input.Revision
         };
         db.Add(item);
+        QueuedId = item.Id;
         Audit(item, "queued");
     }
 
@@ -123,9 +126,24 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
         if (!Admin || action != "send" || !confirmed) return "An administrator must confirm this exact delivery.";
         var settings = gateway.Describe(job.Channel);
         if (!settings.Enabled || settings.Account != job.Account) return "Check the sending account and enable delivery first.";
-        if (job.CreativeId != null && !await Approved.AnyAsync(c => c.Id == job.CreativeId &&
-            c.Revision == job.SourceRevision && c.Copy == job.Body && c.Channel == job.Channel.ToString()))
-            return "This creative changed. Cancel and prepare the current approved version.";
+        Creative? post = null;
+        CreativeImage? image = null;
+        if (ChannelGateway.Social(job.Channel))
+        {
+            post = await Approved.SingleOrDefaultAsync(c => c.Id == job.CreativeId &&
+                c.Revision == job.SourceRevision && c.Copy == job.Body && c.Channel == job.Channel.ToString());
+            if (post == null) return "This creative changed. Cancel and prepare the current approved version.";
+            if (job.Channel == Channel.LinkedIn)
+            {
+                if (job.Image != (post.AssetId?.ToString() ?? ""))
+                    return "The approved attachment differs from this request. Cancel and queue the post again.";
+                if (post.AssetId is Guid asset)
+                {
+                    image = await db.Set<CreativeImage>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == asset);
+                    if (image == null) return "The approved image is missing. No post was sent.";
+                }
+            }
+        }
         if (job.DealId != null && !await Deals.AnyAsync(d => d.Id == job.DealId && d.Revision == job.SourceRevision &&
             db.Set<Contact>().Any(c => c.Id == d.ContactId && c.CompanyId == d.CompanyId && c.Email == job.Recipient)))
             return "This deal or recipient changed. Cancel and check the sales pipeline.";
@@ -134,11 +152,14 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
         job.State = DeliveryState.Sending;
         job.Reviewer = tenant.UserId;
         job.Decided = DateTimeOffset.UtcNow;
+        var marketing = new MarketingDesk(db, tenant);
+        if (post != null) marketing.RecordDelivery(post, job);
         Audit(job, "approved");
         await db.SaveChangesAsync();
-        var result = await gateway.SendAsync(job);
+        var result = await gateway.SendAsync(job, image);
         job.State = result.State;
         job.Result = result.Note;
+        if (post != null) marketing.RecordDelivery(post, job);
         if (job.State == DeliveryState.Rejected) job.Origin = null;
         Audit(job, result.State.ToString());
         if (job.DealId is Guid deal && job.State == DeliveryState.Accepted)
