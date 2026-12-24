@@ -53,7 +53,7 @@ Sharing a campaign, granting access to a board and assigning a review are separa
 
 ## Hermes AI experts
 
-[![Private agent control centre with five specialists, draft approvals and run history](docs/assets/experts.png)](docs/agents.md)
+[![Private agent control centre with specialists, draft approvals and run history](docs/assets/experts.png)](docs/agents.md)
 
 Choose **Experts** to configure a Marketing Director, Sales Director, Social Media Manager, Brand Guardian or Executive Assistant. Give each a mission, choose the information it can read and run it manually, daily or weekly. Scheduled work uses South African time. Review drafts before adding them to an internal board or adapting them in Creative studio.
 
@@ -80,6 +80,8 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 **[Sales Director](docs/sales.md#sales-director)** ranks opportunities, flags stalled deals, recommends business-day follow-ups and prepares personalised email drafts for approval. [Sample dashboard](docs/assets/sales-director.jpg) · [Sales MCP workflow](docs/MCP.md#sales-director)
 
 **[CEO overview](docs/executive.md#ceo-overview)** brings monthly targets, approval links, risks, operating estimates and automation pauses together for administrators. Use the Marketing to Sales template to coordinate private drafts. [Example dashboard](docs/assets/ceo.jpg) · [MCP guide for executives](docs/MCP.md#ceo-overview)
+
+**[Financial Director](docs/freedom.md#financial-director)** turns a saved plan into monthly lead, opportunity and customer targets. Optionally share those counts with your private Hermes expert for a weekly action plan. [Sample targets](docs/assets/financial-director.jpg)
 
 **[Financial freedom](docs/freedom.md)** compares subscription revenue against operating costs, reserves and a private income target. Preview growth scenarios and review campaign acquisition costs. [Sample dashboard](docs/assets/freedom.jpg)
 
@@ -176,12 +178,12 @@ dotnet build Tuesday.slnx -c Release
 dotnet test Tuesday.slnx -c Release --no-build
 ```
 
-| Suite | Tests in 0.10.1 | Coverage |
+| Suite | Tests in 0.10.2 | Coverage |
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 177 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **323** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 180 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **326** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

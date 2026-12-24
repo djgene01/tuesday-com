@@ -44,6 +44,10 @@
         {
             <p class="notice"><a href="/agents?role=Marketing%20Director&view=weekly">Load weekly executive report template</a> · Review the mission, schedule and data access before saving. Saving updates your existing director plan and may use model allowance.</p>
         }
+        @if (current.Role == FinancialDirector.Role)
+        {
+            <p class="notice">Admins can <a href="/executive/financial-director">set monthly objectives</a> and allow this expert to use calculated counts. Leave optional data scopes off for a counts-only plan.</p>
+        }
         @if (current.Role == "Sales Director")
         {
             <p class="notice"><a href="/agents?role=Sales%20Director&view=daily">Load the daily sales briefing</a> · Review the mission and pipeline access before saving. Saving updates your current plan and may use model allowance.</p>
@@ -217,6 +221,15 @@
             if (HttpMethods.IsGet(Http.Request.Method))
             {
                 Settings = plan == null ? new AgentSettings { Mission = current.Mission } : AgentSettings.From(plan);
+                if (current.Role == FinancialDirector.Role && View == "monthly")
+                {
+                    Settings.Mission = FinancialDirector.Mission;
+                    Settings.Frequency = Frequency.Weekly;
+                    Settings.Day = DayOfWeek.Monday;
+                    Settings.Time = "08:00";
+                    Settings.Knowledge = "";
+                    Settings.Pipeline = Settings.Campaigns = Settings.Copy = false;
+                }
                 if (current.Role == "Sales Director" && View == "daily")
                 {
                     Settings.Mission = SalesDirector.Mission;

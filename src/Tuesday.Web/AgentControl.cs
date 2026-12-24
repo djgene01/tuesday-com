@@ -38,6 +38,8 @@ public sealed partial class ExpertDesk
         new(Director, "Campaign strategy and specialist briefs",
             "Prioritise active campaigns, flag delivery risks and write a brief for the next creative task.",
             "M3 10v4h4l12 5V5L7 10H3m4 4 2 6h3l-2-5M22 10v4", "violet"),
+        new(FinancialDirector.Role, "Monthly customer, opportunity and lead targets",
+            FinancialDirector.Mission, "M3 20h18M6 16v-4m6 4V8m6 8V4", "teal"),
         new("Sales Director", "Overdue deals and next steps",
             "Rank open opportunities by urgency and value. Flag overdue follow-ups and propose a concrete next step for each.",
             "M3 18 10 11l4 4 7-9M15 6h6v6", "teal"),
@@ -168,6 +170,11 @@ public sealed partial class ExpertDesk
             ["todaySast"] = today, ["knowledge"] = plan.Knowledge,
             ["cadence"] = plan.Frequency.ToString(), ["currency"] = "ZAR"
         };
+        if (plan.Expert == FinancialDirector.Role && tenant.Role == TenantRole.Admin)
+        {
+            var director = new FinancialDirector(db,tenant,new FreedomDesk(db,tenant,new CustomerDesk(db,tenant)));
+            if (await director.Shared(default) is { } objectives) data["monthlyObjectives"] = objectives;
+        }
         if (plan.Handoff.Length > 0) data["writeBriefFor"] = plan.Handoff;
         if (plan.Expert == "Executive Assistant")
             data["format"] = plan.Frequency == Frequency.Weekly || today.DayOfWeek == DayOfWeek.Monday
@@ -243,7 +250,7 @@ public sealed partial class ExpertDesk
         }
 
         var financial = plan.Pipeline || plan.Campaigns;
-        var answer = await hermes.DraftAsync(turn.Expert, turn.Brief, [], default, context, financial, useKnowledge: turn.ParentId == null);
+        var answer = await hermes.DraftAsync(turn.Expert, turn.Brief, [], default, context, financial, useKnowledge: turn.ParentId == null && plan.Expert != FinancialDirector.Role);
         // Never silently relabel a model-generated amount as rand.
         if (financial && System.Text.RegularExpressions.Regex.IsMatch(answer,
             @"[$€£¥₹]|\b(?:USD|EUR|GBP|AUD|CAD|dollars?|euros?|pounds?)\b",

@@ -1,0 +1,172 @@
+@page "/executive/financial-director"
+@using System.Globalization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject FreedomDesk Freedom
+@inject FinancialDirector Director
+@inject NavigationManager Nav
+
+<PageTitle>Financial Director · Tuesday</PageTitle>
+@if (data is { } d)
+{
+    <div class="hub finance">
+        <header>
+            <div><small>EXECUTIVE · @d.Today.ToString("MMM yyyy")</small><h1>Financial Director</h1></div>
+            <a class="outline" href="/executive/freedom">← Financial freedom</a>
+        </header>
+        @if (error != null) { <article role="alert">@error</article> }
+        else if (preview) { <article role="status">Preview only. <a href="/executive/financial-director">Discard changes</a></article> }
+        else if (Saved) { <article role="status">Objectives saved. The expert schedule is unchanged.</article> }
+        @if (d.Plan == null)
+        {
+            <article>
+                <h2>Start with your monthly income target</h2>
+                <p>Save a Financial freedom plan first. Your current monthly recurring revenue is @Zar(d.Revenue.Mrr).</p>
+                <a class="primary" href="/executive/freedom">Set my income target →</a>
+            </article>
+        }
+        else
+        {
+            var forecast = new FreedomForecast(d.Revenue.Mrr,d.Plan);
+            <div class="columns">
+                <section>
+                    <article class="goal">
+                        <small>MONTHLY INCOME GAP</small>
+                        <h2>@Zar(forecast.Gap)</h2>
+                        <p>@Zar(d.Revenue.Mrr) in monthly recurring revenue against @Zar(d.Plan.Required) needed for costs, reserve and income.</p>
+                        @if (path is { Targets: var goals })
+                        {
+                            <div class="total"><strong>@Count(goals.Customers)</strong> new paying companies needed by @input!.Deadline.ToString("MMM yyyy")</div>
+                        }
+                    </article>
+                    @if (path is { Targets: var targets } result)
+                    {
+                        <article>
+                            <small>@targets.Months MONTH HORIZON · MONTHLY TARGETS</small>
+                            <h2>Marketing to sales</h2>
+                            @foreach (var step in new[] { ("Marketing leads",targets.Leads),("Qualified opportunities",targets.Opportunities),("New paying companies",targets.Wins) })
+                            {
+                                <div class="step"><span>@step.Item1</span><strong>@Count(step.Item2)</strong></div>
+                                <progress max="@Number(Math.Max(1,targets.Leads))" value="@Number(step.Item2)" aria-label="@step.Item1"></progress>
+                            }
+                            <p>Each stage rounds up to whole companies or leads. The final month may need fewer wins.</p>
+                            <div class="actions"><a href="/marketing?view=intelligence">Campaign results →</a><a href="/sales/director">Sales priorities →</a></div>
+                        </article>
+                        <article>
+                            <h2>Monthly economics</h2>
+                            <div class="step">Contribution per new company<b>@Zar(result.Contribution)</b></div>
+                            <div class="step">New contribution needed before losses<b>@Zar(result.RequiredGrowth)</b></div>
+                            <div class="step">Net increase at target pace<b>@Zar(result.ExpectedGrowth)</b></div>
+                            @if (d.Cost is decimal cost && cost <= decimal.MaxValue / Math.Max(1,targets.Wins))
+                            {
+                                <div class="step">Estimated campaign spend for @Count(targets.Wins) wins<b>@Zar(cost * targets.Wins)</b></div>
+                                <p>Uses the recorded cost per acquired company. Your saved monthly marketing allowance is @Zar(d.Plan.Marketing). Review it if this estimate is higher.</p>
+                            }
+                            <p>Uses your saved costs and current subscriptions. Expected losses accumulate each month. This scenario replaces the growth assumption on Financial freedom and does not change your budget.</p>
+                        </article>
+                    }
+                    else
+                    {
+                        <article><h2>Build a sales plan</h2><p>Choose your target month, expected contribution per new customer and conversion rates. Preview to see the monthly sales and marketing targets.</p></article>
+                    }
+                    <article>
+                        <small>HERMES · PRIVATE EXPERT</small>
+                        <h2>Weekly action plan</h2>
+                        @if (shared)
+                        {
+                            <p>Your saved counts are available to Financial Director runs. Preview changes stay private. The template proposes Mondays at 08:00 SAST. Review the mission before saving over an existing plan.</p>
+                            <a class="primary" href="/agents?role=Financial%20Director&amp;view=monthly">Load weekly template →</a>
+                        }
+                        else { <p>To generate a plan from your targets, allow sharing below and save the objectives. AI runs use model allowance.</p> }
+                        <p><a href="/agents?role=Financial%20Director">Manage expert and schedule →</a></p>
+                    </article>
+                </section>
+                <aside>
+                    <article>
+                        <small>PRIVATE SCENARIO · ZAR</small>
+                        <h2>Sales assumptions</h2>
+                        <EditForm Model="model" FormName="targets" method="post" OnSubmit="Submit">
+                            <input type="hidden" name="revision" value="@revision" />
+                            <label>Target month<input name="month" type="month" required min="@Month(d.Today.AddMonths(1))" max="@Month(d.Today.AddMonths(120))" value="@month" /></label>
+                            <p>Initially 12 months ahead. The time remaining updates each month.</p>
+                            <label>Monthly revenue per new company<input name="price" type="number" min="0.01" step="0.01" required value="@price" /></label>
+                            @if (d.Revenue.Paying > 0)
+                            { <p>Current average per paying company is @Zar(d.Revenue.Mrr/d.Revenue.Paying).</p> }
+                            <label>Extra monthly service cost per company<input name="cost" type="number" min="0" step="0.01" required value="@costValue" /></label>
+                            <label>Recurring contribution lost each month<input name="loss" type="number" min="0" step="0.01" required value="@loss" /></label>
+                            <p>Enter expected losses from cancellations or downgrades. Use zero where none apply.</p>
+                            <label>Leads that qualify (%)<input name="qualification" type="number" min="0.01" max="100" step="0.01" required value="@qualification" /></label>
+                            <label>Qualified opportunities won (%)<input name="close" type="number" min="0.01" max="100" step="0.01" required value="@close" /></label>
+                            <label class="permission"><input name="share" type="checkbox" checked="@share" /> Allow Financial Director runs to use the calculated counts and months remaining</label>
+                            <p>Private income and cost inputs stay here. Sharing applies to manual, scheduled and MCP-triggered runs of your expert. Saving does not start a run.</p>
+                            <div class="actions"><button name="action" value="preview" class="outline">Preview</button><button name="action" value="save" class="primary">Save objectives</button></div>
+                        </EditForm>
+                    </article>
+                </aside>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private readonly object model = new();
+    private FreedomData? data;
+    private SalesAssumptions? input;
+    private SalesPath? path;
+    private bool preview,share,shared;
+    private string? error;
+    private string month="",price="",costValue="",loss="",qualification="",close="";
+    private int revision;
+    private static string Month(DateOnly d) => d.ToString("yyyy-MM",CultureInfo.InvariantCulture);
+    private static string Number(decimal n) => n.ToString(CultureInfo.InvariantCulture);
+    private static string Count(decimal n) => n.ToString("N0",CultureInfo.InvariantCulture);
+    private static string Zar(decimal n) => "R" + n.ToString("N2",CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        data = await Freedom.Read(Http.RequestAborted);
+        input = await Director.Read(Http.RequestAborted);
+        month = Month(data.Today.AddMonths(12));
+        if (input == null)
+        {
+            if (data.Revenue.Paying > 0) price = Number(decimal.Round(data.Revenue.Mrr/data.Revenue.Paying,2));
+            return;
+        }
+        revision = input.Revision;
+        month = Month(input.Deadline);
+        price = Number(input.Price);
+        costValue = Number(input.Cost);
+        loss = Number(input.Loss);
+        qualification = Number(input.Qualification);
+        close = Number(input.Close);
+        share = input.Share;
+        path = SalesPath.Calculate(data,input);
+        shared = share && path != null;
+        if (path == null) error = "Choose a future month to update expired targets. No counts are shared until updated.";
+    }
+
+    private async Task Submit()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"],out var version) || revision != version)
+        { error = "Objectives changed. Refresh before editing."; return; }
+        string Field(string key) => form[key].ToString();
+        decimal Amount(string value) => decimal.TryParse(value,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var n) ? n : -1;
+        month = Field("month");
+        price = Field("price");
+        costValue = Field("cost");
+        loss = Field("loss");
+        qualification = Field("qualification");
+        close = Field("close");
+        share = form.ContainsKey("share");
+        DateOnly.TryParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date);
+        input = new(date,Amount(price),Amount(costValue),Amount(loss),Amount(qualification),Amount(close),share,revision);
+        path = SalesPath.Calculate(data!,input);
+        if (path == null) { error = "Choose a future month within ten years, positive conversion rates and revenue above service cost."; return; }
+        error = null;
+        if (Field("action") != "save") { preview = true; return; }
+        error = await Director.Save(input,Http.RequestAborted);
+        if (error == null) Nav.NavigateTo("/executive/financial-director?saved=true");
+    }
+}

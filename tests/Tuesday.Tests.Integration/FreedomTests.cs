@@ -36,6 +36,24 @@ public sealed class FreedomTests
     private readonly FreedomPlan target = new(10000,3000,500,1000,500,2000,1000,0);
 
     [Fact]
+    public async Task MonthlyTargetsAccountForLossAndRejectInvalidConversions()
+    {
+        await db.SaveChangesAsync();
+        Assert.Null(await Dashboard.Save(target,default));
+        var data = await Dashboard.Read(default);
+        var start = new DateOnly(data.Today.Year,data.Today.Month,1);
+        var funnel = new SalesAssumptions(start.AddMonths(6),800,300,100,33,30,false,0);
+        var result = SalesPath.Calculate(data,funnel)!;
+        Assert.Equal(new MonthlyObjectives(6,34,6,20,61),result.Targets);
+        Assert.Null(SalesPath.Calculate(data,funnel with { Deadline = start }));
+        Assert.Null(SalesPath.Calculate(data,funnel with { Close = 0 }));
+        Assert.Null(SalesPath.Calculate(data,funnel with { Qualification = 101 }));
+        Assert.Null(SalesPath.Calculate(data,funnel with { Cost = 800 }));
+        var covered = data with { Revenue = data.Revenue with { Mrr = 20000 } };
+        Assert.Equal(0,SalesPath.Calculate(covered,funnel)!.Targets.Leads);
+    }
+
+    [Fact]
     public void TargetUsesNetIncomeAndRoundsTimeUp()
     {
         var result = new FreedomForecast(7100,target);

@@ -18,3 +18,16 @@ At-risk revenue comes from current plans flagged by Customer success. The stress
 The campaign acquisition estimate divides all recorded campaign spend, including spend on campaigns with no conversions, by distinct companies attributed to a campaign on their first recorded started subscription. Later cancellations and renewals do not remove the original acquisition. Ties use subscription ID. Check missing campaign links and incomplete spend before using this estimate. It excludes sales payroll and other acquisition costs outside Marketing.
 
 [Sample dashboard using fictional data](assets/freedom.jpg)
+
+## Financial Director
+
+Open **Financial freedom → Financial Director** as a workspace admin. Save your income plan first. [See a fictional example](assets/financial-director.jpg).
+
+1. Select a future target month within ten years. The default is twelve months ahead. If paying companies exist, the initial price uses the current monthly revenue per company. Adjust it to the expected price for a new customer.
+2. Enter the incremental monthly cost of serving one additional customer. Exclude fixed costs already in Financial freedom. Enter the monthly recurring contribution you expect to lose to cancellations or downgrades.
+3. Enter the percentage of leads that become qualified opportunities and the percentage of qualified opportunities that become paying companies. Use comparable sales cohorts. Preview the result before saving.
+4. Optionally allow expert access to the calculated counts. Save, then select **Load weekly template**. Review the proposed Monday 08:00 South African schedule and model. Saving the template replaces that expert’s existing mission, schedule and data selections. Agent runs consume model allowance.
+
+The director subtracts current recurring revenue from the saved monthly requirement and adds expected recurring losses for the remaining months. It divides the resulting shortfall by the contribution per new customer. Monthly wins, opportunities and leads are rounded up at each stage. The model assumes constant pricing and conversion rates, immediate revenue from new customers and no sales cycle delay. It replaces the dashboard’s assumed growth with a required pace. Compare projected acquisition spend with the marketing allowance before committing to a campaign.
+
+The calculation refreshes with revenue and time remaining. After the target month arrives, set another deadline for a new projection. Without permission, expert runs receive no calculated targets. With permission, they receive months remaining and four counts only from the private scenario. Separate agent data scopes and user-entered guidance still apply. Clear the checkbox and save to stop future sharing. This does not retract past drafts or stop an existing schedule. Pause the expert under **Experts** to stop runs.

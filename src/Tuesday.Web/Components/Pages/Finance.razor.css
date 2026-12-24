@@ -1,0 +1,18 @@
+.columns{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(315px,1fr);gap:20px;margin-top:18px}
+.finance article{margin:0 0 16px;padding:23px;overflow-wrap:anywhere}
+.finance small{font-weight:650;letter-spacing:.1em;color:#716e87}
+.finance h2{margin:7px 0 14px}
+.finance .goal{background:radial-gradient(ellipse at top right,#6253c8,transparent 70%),#24204c;color:white;border:none;padding:27px}
+.goal h2{font-size:36px}
+.finance .goal small,.finance .goal p{color:#e1ddff}
+.total{padding-top:14px;border-top:1px solid #ffffff42}
+.total strong{color:#80f0c4;font-size:24px}
+.step{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:13px;font-variant-numeric:tabular-nums}
+.step strong{font-size:22px;color:#5542af}
+progress{appearance:none;width:100%;height:9px;border:none;border-radius:9px;overflow:hidden;background:#eceafa;accent-color:#6553ca;margin:6px 0}
+progress::-webkit-progress-bar{background:#eceafa}
+progress::-webkit-progress-value{background:#6553ca;border-radius:9px}
+.finance .permission{display:block;line-height:1.5;padding:12px;background:#f2f1ff;border-radius:10px}
+.finance label{margin-top:15px}
+.finance input[type=checkbox]{width:auto}
+@media(max-width:850px){.columns{display:flex;flex-direction:column;gap:0}.finance article{padding:16px}.finance .goal h2{font-size:27px}}

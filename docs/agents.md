@@ -4,7 +4,7 @@ Choose **Experts** in the sidebar to open `/agents`. Admins and members each hav
 
 ## Managed Hermes on the hosting server
 
-Open **Experts → Hermes agents & models** at `/agents/hermes`. Create a private agent with a name, instructions and a model. Select **Open** to give it a brief. Use **Edit** to change its model or instructions. Choose a built-in expert to give it its own model. Profiles are private to the current user and company. Changing a profile affects subsequent runs, including previously scheduled briefs that have not started. Custom agents can receive one-off and scheduled conversation briefs. Recurring plans and the campaign, pipeline and creative permissions remain on the five built-in specialists.
+Open **Experts → Hermes agents & models** at `/agents/hermes`. Create a private agent with a name, instructions and a model. Select **Open** to give it a brief. Use **Edit** to change its model or instructions. Choose a built-in expert to give it its own model. Profiles are private to the current user and company. Changing a profile affects subsequent runs, including previously scheduled briefs that have not started. Custom agents can receive one-off and scheduled conversation briefs. Recurring plans and the campaign, pipeline and creative permissions remain on the six built-in specialists.
 
 The green connection indicator means the private service answered. Provisioning profiles is independent of inference billing. To enable company drafts, an administrator opens **Integrations → Setup guide → Hermes**, enters a [dedicated Nous inference key](https://portal.nousresearch.com/docs/models-and-api), chooses a test model and selects **Test and save key**. This sends one short request to the provider. Use a key with a spending limit.
 
@@ -22,6 +22,7 @@ For the managed installation see the [service runbook](runbooks/hermes-profiles.
 | Expert | Suggested input | Expected draft |
 | --- | --- | --- |
 | Marketing Director | Campaigns and a launch objective | Priorities, risks and a brief for an optional specialist |
+| Financial Director | Optional [monthly objectives](freedom.md#financial-director) | Weekly actions toward lead, opportunity and new customer targets |
 | Sales Director | Pipeline | Overdue opportunities and proposed follow-ups |
 | Social Media Manager | Campaigns and channel preferences | Seven days of captions and calls to action |
 | Brand Guardian | Unpublished copy and written brand rules | Copy issues and suggested edits |

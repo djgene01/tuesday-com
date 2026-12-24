@@ -36,6 +36,39 @@ public sealed class AgentControlTests : IDisposable
         desk = new ExpertDesk(db, caller, hermes, new WorkspaceQueries(db));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinancialDirectorReceivesOnlyOptedInCounts(bool share)
+    {
+        caller.Resolve(tenant,owner,TenantRole.Admin);
+        var freedom = new FreedomDesk(db,caller,new CustomerDesk(db,caller));
+        Assert.Null(await freedom.Save(new(12345,0,0,0,0,0,0,0),default));
+        var director = new FinancialDirector(db,caller,freedom);
+        var deadline = SalesBook.Today.AddMonths(12);
+        var input = new SalesAssumptions(new DateOnly(deadline.Year,deadline.Month,1),500,100,50,20,25,share,0);
+        Assert.Null(await director.Save(input,default));
+        Assert.NotNull(await director.Save(input,default));
+        Assert.True(await desk.ConfigureAsync(FinancialDirector.Role,new AgentSettings { Mission = "Build a sales plan" },true));
+        await desk.RunDueAsync((await desk.Mine.SingleAsync()).Id);
+        var prompt = Assert.Single(recorder.Calls);
+        using var envelope = System.Text.Json.JsonDocument.Parse(prompt);
+        var content = envelope.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        using var payload = System.Text.Json.JsonDocument.Parse(content);
+        var context = payload.RootElement.GetProperty("conversation");
+        Assert.Equal(share,context.TryGetProperty("monthlyObjectives",out var counts));
+        if (share) Assert.Equal(60,counts.GetProperty("Leads").GetInt32());
+        Assert.DoesNotContain("12345",prompt);
+        Assert.DoesNotContain("Qualification",prompt);
+        Assert.Empty(db.Set<Delivery>());
+        if (share)
+        {
+            Assert.Equal(new MonthlyObjectives(12,33,3,12,60),await director.Shared(default));
+            Assert.Null(await director.Save(input with { Revision = 1, Share = false },default));
+            Assert.Null(await director.Shared(default));
+        }
+    }
+
     [Fact]
     public async Task HermesUsesOnlyApprovedReferencesForTheRightProductAndRole()
     {
