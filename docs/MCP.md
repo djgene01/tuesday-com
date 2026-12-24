@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 20 read-only tools or 45 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 21 read-only tools or 47 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ The server advertises 20 read-only tools or 45 tools with management access. Pre
 | Drafts | `list_runs`, `get_run` | `dismiss_run` |
 | Boards | `list_boards`, `list_items`, `list_updates` | `create_board`, `create_item`, `set_cell`, `post_update` |
 | CRM | `list_companies` | `save_company`, `add_contact`, `log_interaction` |
-| Sales | `list_deals` | `save_deal` |
+| Sales | `list_deals`, `sales_director` | `save_deal`, `draft_sales_email` |
 | Marketing | `list_campaigns`, `list_content`, `campaign_performance`, `director_plan` | `prepare_followup`, `record_performance`, `save_campaign`, `save_content`, `request_review`, `approve_content` |
 | Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
@@ -155,3 +155,9 @@ Reports compare the latest seven completed days with the previous seven. Each me
 4. Only within explicit publication authority follow [social approval](#delegate-social-publishing) and [scheduling](#schedule-social-posts). Check current channel grants, partner review, the approved revision, media and the exact outbox destination. Use the agreed SAST time and verify Scheduled. Otherwise return the draft for review. No existing delivery is replaced.
 
 For weekly reporting use the portal template or configure the Marketing Director plan with permission for campaign context. Check existing mission, cadence and sharing preferences first. The private report alone cannot create public deliveries.
+
+### Sales Director
+
+Call `tuesday_sales_director` for forecast windows, up to 20 recent campaign summaries and paginated priorities. Use take and offset to page the priorities. Check reasons, contact availability and outstanding deliveries. With authorisation use `tuesday_save_deal` with id, revision and follow_up to set a suggested date. Refresh the deal before drafting.
+
+Call `tuesday_draft_sales_email` with an open deal id, current revision and channel Gmail or Outlook. It uses Hermes allowance and queues the result for human review. Return the outbox link to the reviewer. Check the outbox after any timeout. Social publishing grants do not approve sales emails.

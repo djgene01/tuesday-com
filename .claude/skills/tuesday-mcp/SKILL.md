@@ -26,3 +26,5 @@ When only four tools are available, use `tuesday_list_boards` to find visible bo
 - For performance reviews read `tuesday_campaign_performance`. Import verified daily campaign totals with `tuesday_record_performance` following docs/MCP.md. Never guess missing days. Compare complete weeks and propose one measurable draft experiment. Keep existing schedules intact unless authorised to change them.
 
 - Use `tuesday_director_plan` for the weekly campaign review. For an authorised follow-up draft call `tuesday_prepare_followup` with the campaign revision and exact proposed slot. Review any image and attach it before requesting approval. Follow the existing social publishing and scheduling controls. Suggested slots alone confer no publication authority.
+
+- Start sales reviews with `tuesday_sales_director`. Explain the score and check the deal before setting a date. Preserve existing follow-ups. Use `tuesday_draft_sales_email` for authorised drafts, then return the outbox link for human review. Never infer consent to send from a social publishing grant.

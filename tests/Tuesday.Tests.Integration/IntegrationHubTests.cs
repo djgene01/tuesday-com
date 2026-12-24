@@ -91,6 +91,78 @@ public sealed class IntegrationHubTests : IDisposable
         Assert.Equal((200,8), pair!.Value);
     }
 
+    [Theory]
+    [InlineData(2026,12,24,28)]
+    [InlineData(2026,8,7,11)]
+    [InlineData(2027,3,25,30)]
+    public void FollowUpDatesSkipSouthAfricanHolidays(int year, int month, int day, int next)
+    {
+        Assert.Equal(new DateOnly(year,month,next), SalesDirector.BusinessDate(new DateOnly(year,month,day),1));
+    }
+
+    [Fact]
+    public async Task AutomaticFollowDatesAreOptInAndPreserveExistingDates()
+    {
+        await LeadCapture.CaptureAsync(db,caller,Lead());
+        var deal = await desk.Deals.SingleAsync();
+        deal.FollowUp = null;
+        var revision = deal.Revision;
+        await db.SaveChangesAsync();
+        Assert.True(await desk.SaveRuleAsync(new RuleInput { Enabled = true }));
+        await desk.PrepareDueAsync();
+        Assert.Null(deal.FollowUp);
+        Assert.True(await desk.SaveRuleAsync(new RuleInput { Enabled = true, FillDates = true, Revision = 1 }));
+        await desk.PrepareDueAsync();
+        Assert.True(deal.FollowUp > SalesBook.Today);
+        Assert.False(deal.FollowUp.Value.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
+        var date = deal.FollowUp;
+        await desk.PrepareDueAsync();
+        Assert.Equal(date,deal.FollowUp);
+        Assert.Equal(revision+1,deal.Revision);
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task SalesForecastSeparatesWonLostAndOverdueDeals()
+    {
+        var today = SalesBook.Today;
+        var campaign = new Campaign { TenantId = company, Name = "Test", Leads = 11 };
+        db.Add(campaign);
+        foreach (var stage in new[] { SalesStage.Proposal,SalesStage.Discovery,SalesStage.Won,SalesStage.Lost })
+        {
+            var deal = new Deal { TenantId = company, Name = stage.ToString(), CampaignId = campaign.Id,
+                Value = 1000, CloseDate = stage == SalesStage.Discovery ? today.AddDays(-1) : today.AddDays(10) };
+            deal.SaveStage(stage,today);
+            db.Add(deal);
+        }
+        await db.SaveChangesAsync();
+        var report = await SalesDirector.Report(db);
+        Assert.Equal(2,report.Open);
+        Assert.Equal(700m,report.Weighted);
+        Assert.Equal(600m,report.Forecast[0].Weighted);
+        Assert.Equal(1000m,report.PastClose);
+        Assert.Equal(1,report.Stalled);
+        var source = Assert.Single(report.Campaigns);
+        Assert.Equal(1000m,source.Revenue);
+        Assert.Equal(50m,source.WinRate);
+        Assert.All(report.Priorities,x => Assert.Equal("Needs contact",x.Qualification));
+    }
+
+    [Fact]
+    public void InactivityAndMissingHistoryAreDistinct()
+    {
+        var today = new DateOnly(2026,12,25);
+        var deal = new Deal { Name = "Lead", CloseDate = today.AddDays(20), Value = 200, NextStep = "Call" };
+        deal.SaveStage(SalesStage.Negotiation,today);
+        var old = SalesDirector.Assess(deal,"Company",true,today.AddDays(-20),null,false,today);
+        var fresh = SalesDirector.Assess(deal,"Company",true,today,null,false,today);
+        Assert.True(old.Stalled);
+        Assert.False(fresh.Stalled);
+        Assert.Equal(100,fresh.Score);
+        Assert.Equal(DayOfWeek.Monday,fresh.Suggested.DayOfWeek);
+        Assert.False(SalesDirector.Assess(deal,"Company",true,null,null,false,today).Stalled);
+    }
+
     [Fact]
     public async Task AnalyticsPreservesImportsRetriesGapsAndAlertsOnce()
     {
@@ -258,7 +330,7 @@ public sealed class IntegrationHubTests : IDisposable
         Assert.Equal(id, await LeadCapture.CaptureAsync(db, caller, Lead()));
         Assert.Single(await db.Set<Interaction>().ToListAsync());
         var deal = await desk.Deals.SingleAsync();
-        Assert.Equal(SalesBook.Today.AddDays(1), deal.FollowUp);
+        Assert.Equal(SalesDirector.BusinessDate(SalesBook.Today,1), deal.FollowUp);
         Assert.True(await desk.SaveRuleAsync(new RuleInput { Enabled = true }));
         Assert.Equal(0, await desk.PrepareDueAsync());
         deal.FollowUp = SalesBook.Today;

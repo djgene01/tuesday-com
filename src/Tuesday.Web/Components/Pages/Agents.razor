@@ -40,6 +40,10 @@
         {
             <p class="notice"><a href="/agents?role=Marketing%20Director&view=weekly">Load weekly executive report template</a> · Review the mission, schedule and data access before saving. Saving updates your existing director plan and may use model allowance.</p>
         }
+        @if (current.Role == "Sales Director")
+        {
+            <p class="notice"><a href="/agents?role=Sales%20Director&view=daily">Load the daily sales briefing</a> · Review the mission and pipeline access before saving. Saving updates your current plan and may use model allowance.</p>
+        }
         <EditForm Model="Settings" method="post" FormName="config" OnValidSubmit="Save">
             <input type="hidden" name="Settings.Revision" value="@Settings.Revision" />
             <div class="settings">
@@ -209,6 +213,13 @@
             if (HttpMethods.IsGet(Http.Request.Method))
             {
                 Settings = plan == null ? new AgentSettings { Mission = current.Mission } : AgentSettings.From(plan);
+                if (current.Role == "Sales Director" && View == "daily")
+                {
+                    Settings.Mission = SalesDirector.Mission;
+                    Settings.Frequency = Frequency.Daily;
+                    Settings.Time = "07:30";
+                    Settings.Pipeline = true;
+                }
                 if (current.Role == ExpertDesk.Director && View == "weekly")
                 {
                     Settings.Mission = MarketingDirector.Mission;

@@ -39,6 +39,8 @@
                     <label>Follow-up template<InputTextArea @bind-Value="Rule.Template" rows="5" required maxlength="3000" /></label>
                     <p>Use <code>{name}</code> for the contact’s full name. Dates use SAST.</p>
                     <label><InputCheckbox @bind-Value="Rule.Enabled" /> Prepare follow-ups automatically</label>
+                    <label><InputCheckbox @bind-Value="Rule.FillDates" /> Let Sales Director fill missing follow-up dates</label>
+                    <p>While enabled, assign dates to open deals with a valid contact and no previous delivery. Existing dates stay unchanged. Suggestions skip weekends and recurring South African public holidays. Due emails still need approval.</p>
                     <footer><button class="primary">Save automation</button></footer>
                 </EditForm>
             </section>
@@ -347,7 +349,7 @@
         {
             var rule = await Desk.Rules.AsNoTracking().SingleOrDefaultAsync();
             active = rule?.Enabled == true;
-            if (get && rule != null) Rule = new RuleInput { Channel = rule.Channel, Enabled = rule.Enabled, Subject = rule.Subject, Template = rule.Template, Revision = rule.Revision };
+            if (get && rule != null) Rule = new RuleInput { FillDates = await Desk.AutoDatesAsync(), Channel = rule.Channel, Enabled = rule.Enabled, Subject = rule.Subject, Template = rule.Template, Revision = rule.Revision };
             var settings = Store.Read("Leads");
             leadsOn = settings.Enabled && settings.Key.Length >= 32 && Guid.TryParse(settings.Owner, out _);
             leads = await Desk.Leads.OrderByDescending(x => x.Created).Take(5).ToListAsync();

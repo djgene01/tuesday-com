@@ -205,6 +205,17 @@ public sealed partial class ExpertDesk
         }
         if (plan.Pipeline)
         {
+            if (plan.Expert == "Sales Director")
+            {
+                var sales = await SalesDirector.Report(db,plan.Campaigns);
+                data["salesBriefing"] = new
+                {
+                    sales.Open, sales.Due, sales.Stalled, sales.Pipeline, sales.Weighted, sales.PastClose, sales.Forecast,
+                    attribution = sales.Campaigns.Take(10),
+                    priorities = sales.Priorities.Take(10).Select(x => new { x.Name,x.Score,x.Qualification,
+                        x.QuietDays,x.Stalled,x.Suggested,x.Action })
+                };
+            }
             var deals = await db.Set<Deal>().Where(d => d.Stage != SalesStage.Won && d.Stage != SalesStage.Lost)
                 .OrderBy(d => d.FollowUp ?? d.CloseDate).ThenByDescending(d => d.Value).Take(20)
                 .Select(d => new { d.Name, d.Stage, d.Value, d.FollowUp, d.CloseDate }).ToListAsync();

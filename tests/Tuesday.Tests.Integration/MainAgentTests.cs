@@ -62,6 +62,24 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     }
 
     [Fact]
+    public async Task SalesDirectorMcpReportsButCannotDraftForClosedDeals()
+    {
+        var token = await Issue(true);
+        await using var db = CreateDbContext();
+        var closed = new Deal { TenantId = company, Name = "Closed" };
+        closed.SaveStage(SalesStage.Won,SalesBook.Today);
+        db.AddRange(closed,new Deal { TenantId = company, Name = "Open", CloseDate = SalesBook.Today });
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Call(string name, object args) => (await Rpc(token, "tools/call",
+            new { name = "tuesday_" + name, arguments = args })).GetProperty("result");
+        var report = await Call("sales_director",new {});
+        Assert.Equal(1,report.GetProperty("structuredContent").GetProperty("open").GetInt32());
+        var blocked = await Call("draft_sales_email",new { id = closed.Id, revision = 1, channel = "Gmail" });
+        Assert.True(blocked.GetProperty("isError").GetBoolean());
+        Assert.Empty(db.Set<Delivery>());
+    }
+
+    [Fact]
     public async Task DirectorMcpRejectsStaleFollowUpBeforeCallingHermes()
     {
         var token = await Issue(true);

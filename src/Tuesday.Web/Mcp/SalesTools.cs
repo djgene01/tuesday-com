@@ -9,6 +9,19 @@ public sealed partial class MainAgent
 {
     private void SalesTools()
     {
+        Add("sales_director", "Rank open opportunities by urgency and explain qualification, inactivity and suggested follow-up dates in SAST. Includes cumulative 30/60/90-day forecast and linked campaign results in ZAR. Use save_deal with current revision to set an authorised date.", false, async a =>
+        {
+            var report = await SalesDirector.Report(db);
+            return new { report.Today,report.Open,report.Due,report.Stalled,report.Pipeline,report.Weighted,
+                report.PastClose,report.Forecast,campaigns = report.Campaigns.Take(20),
+                priorities = a.Page(report.Priorities.Skip(a.Skip).Take(a.Limit+1)) };
+        }, Take, Offset);
+        Add("draft_sales_email", "Use Hermes to personalise an email for an open deal's linked contact. Uses model allowance and queues for human approval only. Does not send.", true, async a =>
+        {
+            var desk = Get<IntegrationDesk>();
+            Saved(await desk.SalesDraftAsync(a.Key(),a.Int("revision"),Enum.Parse<Channel>(a.Text("channel")),Hermes,ct));
+            return new { id = desk.QueuedId, state = "Review", link = "/integrations?view=outbox&id=" + desk.QueuedId };
+        }, Id(),Revision,Choice("channel",["Gmail","Outlook"],true));
         Add("list_companies", "Find CRM companies by name, contact or email. Pass id for contacts, recent interactions and deals.", false, async a =>
         {
             var term = a.Term;

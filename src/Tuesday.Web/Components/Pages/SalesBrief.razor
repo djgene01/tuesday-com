@@ -1,0 +1,147 @@
+@page "/sales/director"
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@using Microsoft.EntityFrameworkCore
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
+@inject TuesdayDbContext Db
+@inject IntegrationDesk Desk
+@inject HermesExperts Hermes
+@inject NavigationManager Nav
+
+<PageTitle>Sales Director · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>SALES · @SalesBook.Today.ToString("dd MMM yyyy") · SAST</small><h1>Sales Director</h1></div>
+        <div class="actions"><a class="outline" href="/sales">Pipeline</a>
+            <a class="outline" href="/agents?role=Sales%20Director&view=daily">Daily briefing →</a></div>
+    </header>
+    @if (report != null)
+    {
+        <div class="metrics">
+            <article><p>Open pipeline</p><strong>@Money(report.Pipeline)</strong><p>@report.Open open opportunities</p></article>
+            <article><p>Weighted forecast</p><strong>@Money(report.Weighted)</strong><p>All open stages · ZAR</p></article>
+            <article><p>Follow-ups due</p><strong>@report.Due</strong><p>Today and overdue</p></article>
+            <article><p>Stalled deals</p><strong>@report.Stalled</strong><p>@Money(report.PastClose) past expected close</p></article>
+        </div>
+        <nav>
+            <a class="@(View == null ? "selected" : "")" href="/sales/director">Priorities</a>
+            <a class="@(View == "risk" ? "selected" : "")" href="/sales/director?view=risk">Stalled</a>
+            <a class="@(View == "sources" ? "selected" : "")" href="/sales/director?view=sources">Campaign results</a>
+            @if (Desk.Admin) { <a href="/integrations?view=rules">Automate follow-ups →</a> }
+        </nav>
+        @if (error != null) { <article role="alert">@error</article> }
+        @if (View == "sources")
+        {
+            <h2>Marketing to sales</h2>
+            <p>Lifetime totals by source campaign. Win rate covers closed deals. Recorded leads can include people who have no linked deal.</p>
+            <div class="split">
+                @foreach (var c in report.Campaigns)
+                {
+                    <article>
+                        <h2><a href="/marketing?view=intelligence&id=@c.Id">@c.Name</a></h2>
+                        <div class="sum">Recorded leads <b>@c.Leads</b></div>
+                        <div class="sum">Linked deals <b>@c.Opportunities</b></div>
+                        <div class="sum">@c.Won won · @c.Lost lost <b>@(c.WinRate == null ? "No closed deals" : $"{c.WinRate}% won")</b></div>
+                        <div class="sum">Won revenue <b>@Money(c.Revenue)</b></div>
+                        <div class="sum">Weighted pipeline <b>@Money(c.WeightedPipeline)</b></div>
+                    </article>
+                }
+                @if (report.Campaigns.Length == 0) { <article>Create a campaign in Marketing and link it from a sales deal.</article> }
+            </div>
+        }
+        else
+        {
+            var rows = report.Priorities.Where(x => View != "risk" || x.Stalled).ToList();
+            <div class="split">
+                <article>
+                    <h2>Closing outlook</h2>
+                    <p>Cumulative weighted forecast by expected close date. Overdue deals are excluded.</p>
+                    @foreach (var period in report.Forecast)
+                    {
+                        <div class="sum"><span>Next @period.Days days · @period.Count deals</span><b>@Money(period.Weighted)</b></div>
+                    }
+                </article>
+                <article>
+                    <h2>Today's priorities</h2>
+                    @if (rows.Count > 0)
+                    {
+                        @foreach (var item in rows.Take(3))
+                        { <a class="sum" href="#deal-@item.Id"><b>@item.Name</b><span>@item.Action</span></a> }
+                    }
+                    else { <p>No matching opportunities.</p> }
+                </article>
+            </div>
+            <h2>Opportunity review</h2>
+            <p>Due dates and stalled opportunities come first. Scores reflect recorded qualification signals out of 100. Stalled means a missed close date or at least 14 days without recorded contact activity. Suggested dates skip weekends and recurring South African public holidays. Email drafts use the deal name, stage, company and contact name. Each draft uses model allowance and requires approval.</p>
+            <div class="split">
+                @foreach (var item in rows)
+                {
+                    <article id="deal-@item.Id">
+                        <small>@item.Stage · @item.Company</small>
+                        <h2><a href="/sales?id=@item.Id">@item.Name →</a></h2>
+                        <details>
+                            <summary>@item.Qualification · @item.Score/100</summary>
+                            <p>@(item.Reasons.Length == 0 ? "No qualification signals recorded." : string.Join(" · ",item.Reasons))</p>
+                        </details>
+                        <div class="sum"><span>@Money(item.Value)</span><b>Close @item.CloseDate.ToString("dd MMM yyyy")</b></div>
+                        <div class="sum"><span>@(item.QuietDays == null ? "Activity history unavailable" : $"{item.QuietDays} days quiet")</span>
+                            <b>@(item.Stalled ? "Stalled" : item.FollowUp <= report.Today ? "Due" : "Open")</b></div>
+                        <p>@item.Action · @(item.FollowUp == null ? "Suggested" : "Follow up") @((item.FollowUp ?? item.Suggested).ToString("dd MMM yyyy"))</p>
+                        @if (item.Blocked) { <a href="/integrations?view=outbox">Check outbox →</a> }
+                        else if (item.HasContact)
+                        {
+                            <EditForm Model="model" FormName="@item.Id.ToString()" method="post" OnSubmit="Act">
+                                <input type="hidden" name="deal" value="@item.Id" />
+                                <input type="hidden" name="revision" value="@item.Revision" />
+                                <input type="hidden" name="date" value="@item.Suggested.ToString("yyyy-MM-dd")" />
+                                @if (item.FollowUp == null)
+                                { <button class="outline" name="action" value="schedule">Set follow-up date</button> }
+                                <label>Draft from<select name="channel"><option>Gmail</option><option>Outlook</option></select></label>
+                                <button class="primary" name="action" value="draft">Draft email for approval</button>
+                            </EditForm>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    }
+</div>
+@code {
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private SalesReport? report;
+    private string? error;
+    private static string Money(decimal value) => $"R{value:N0}";
+    protected override async Task OnInitializedAsync()
+    {
+        if (Desk.IsSalesTeam)
+            report = await SalesDirector.Report(Db);
+    }
+    private async Task Act()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (report == null || !Guid.TryParse(form["deal"],out var id) || !int.TryParse(form["revision"],out var revision)) return;
+        var item = report.Priorities.SingleOrDefault(x => x.Id == id && x.Revision == revision);
+        if (item == null || item.Blocked || !item.HasContact) { error = "Deal changed. Refresh the page."; return; }
+        try
+        {
+            if (form["action"] == "schedule" && item.FollowUp == null && form["date"] == item.Suggested.ToString("yyyy-MM-dd"))
+            {
+                var deal = await Desk.Deals.SingleOrDefaultAsync(x => x.Id == id && x.Revision == revision);
+                if (deal == null) { error = "Deal changed. Refresh the page."; return; }
+                Desk.SetFollowUp(deal,item.Suggested);
+                await Db.SaveChangesAsync();
+                Nav.NavigateTo("/sales/director#deal-" + id);
+            }
+            else if (form["action"] == "draft" && Enum.TryParse<Channel>(form["channel"],out var channel))
+            {
+                error = await Desk.SalesDraftAsync(id,revision,channel,Hermes,Http.RequestAborted);
+                if (error == null) Nav.NavigateTo("/integrations?view=outbox&id=" + Desk.QueuedId);
+            }
+            else error = "Refresh the page for the latest recommendation.";
+        }
+        catch (DbUpdateException) { error = "Deal or outbox changed. Refresh before continuing."; }
+    }
+}

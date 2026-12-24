@@ -82,7 +82,7 @@ Content-Type: application/json
 {"eventId":"web-3842","company":"Bay Studio","name":"Sam Jordan","email":"sam@example.com","note":"Workshop enquiry"}
 ```
 
-Send a Content-Length of at most 16 KiB. The endpoint has a separate process-wide limit of 60 requests per minute. Use a stable eventId per form submission. An authenticated retry returns the original dealId, even if the body changes. A different eventId creates another deal. The importer reuses an exact company name and a case-insensitive email within that company when found. It records a CRM interaction and creates a Discovery deal valued at zero, with a placeholder close date in 30 days and follow-up tomorrow in SAST. Review these defaults with the sales team.
+Send a Content-Length of at most 16 KiB. The endpoint has a separate process-wide limit of 60 requests per minute. Use a stable eventId per form submission. An authenticated retry returns the original dealId, even if the body changes. A different eventId creates another deal. The importer reuses an exact company name and a case-insensitive email within that company when found. It records a CRM interaction and creates a Discovery deal valued at zero, with a placeholder close date in 30 days and follow-up on the next South African business day. Review these defaults with the sales team.
 
 ## Operating the queue
 
@@ -109,3 +109,7 @@ Tuesday checks every 15 seconds on the server. After downtime it can catch up wi
 ## Analytics permissions
 
 [Configure daily reporting](marketing-hub.md#daily-collection) from Marketing → Intelligence. Analytics permissions are optional. Existing OAuth connections retain their previous scopes until an admin updates and reconnects them.
+
+## Follow-up date automation
+
+In **Integrations → Automations**, admins can enable email preparation and select **Let Sales Director fill missing follow-up dates**. This opt-in applies across the company. It skips deals with a previous delivery or no valid linked email. Existing dates stay intact. See [Sales Director](sales.md#sales-director) for the timing rules and review process.

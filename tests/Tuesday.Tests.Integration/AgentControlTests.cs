@@ -37,6 +37,50 @@ public sealed class AgentControlTests : IDisposable
     }
 
     [Fact]
+    public async Task SalesEmailIsPersonalisedPrivateAndQueuedOnlyOnce()
+    {
+        var company = new Company { TenantId = tenant, Name = "Studio" };
+        var contact = new Contact { TenantId = tenant, CompanyId = company.Id, Name = "Leila", Email = "leila@example.com" };
+        var deal = new Deal { TenantId = tenant, CompanyId = company.Id, ContactId = contact.Id, Name = "Onboarding",
+            NextStep = "ConfidentialHint", Value = 12345, CloseDate = SalesBook.Today.AddDays(5) };
+        db.AddRange(company,contact,deal);
+        await db.SaveChangesAsync();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            [$"Integrations:Tenants:{tenant}:Gmail:Account"] = "sales@example.com"
+        }).Build();
+        var outbox = new IntegrationDesk(db,caller,new ChannelGateway(http,config,caller));
+        Assert.NotNull(await outbox.SalesDraftAsync(deal.Id,1,Channel.Gmail,hermes,default));
+        Assert.Null(await outbox.SalesDraftAsync(deal.Id,0,Channel.Gmail,hermes,default));
+        Assert.NotNull(await outbox.SalesDraftAsync(deal.Id,0,Channel.Gmail,hermes,default));
+        var request = Assert.Single(recorder.Calls);
+        Assert.Contains("Leila",request);
+        Assert.DoesNotContain("ConfidentialHint",request);
+        Assert.DoesNotContain(contact.Email,request);
+        Assert.DoesNotContain("12345",request);
+        var job = await outbox.Outbox.SingleAsync();
+        Assert.Equal(DeliveryState.Review,job.State);
+        Assert.Equal(contact.Email,job.Recipient);
+        Assert.Equal("DraftResult",job.Body);
+    }
+
+    [Fact]
+    public async Task SalesBriefingObservesCampaignScope()
+    {
+        db.AddRange(new Campaign { TenantId = tenant, Name = "PrivateCampaign" },
+            new Deal { TenantId = tenant, Name = "DueDeal", FollowUp = SalesBook.Today, CloseDate = SalesBook.Today });
+        await db.SaveChangesAsync();
+        var input = new AgentSettings { Mission = SalesDirector.Mission, Frequency = Frequency.Daily, Pipeline = true };
+        Assert.True(await desk.ConfigureAsync("Sales Director",input,true));
+        var turn = await desk.Mine.SingleAsync();
+        await desk.RunDueAsync(turn.Id);
+        var prompt = Assert.Single(recorder.Calls);
+        Assert.Contains("salesBriefing",prompt);
+        Assert.Contains("DueDeal",prompt);
+        Assert.DoesNotContain("PrivateCampaign",prompt);
+    }
+
+    [Fact]
     public async Task DirectorDraftUsesCampaignEvidenceAndCannotReuseAnOccupiedSlot()
     {
         var today = SalesBook.Today;

@@ -77,7 +77,9 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[Marketing Director](docs/marketing-hub.md#marketing-director)** highlights channel declines, proposes available test slots and drafts follow-ups with optional companion images. Review the weekly executive report template before scheduling. [Sample director screen](docs/assets/director.jpg) · [MCP workflow](docs/MCP.md#marketing-director)
 
-The [MCP guide](docs/MCP.md) covers all 45 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
+**[Sales Director](docs/sales.md#sales-director)** ranks opportunities, flags stalled deals, recommends business-day follow-ups and prepares personalised email drafts for approval. [Sample dashboard](docs/assets/sales-director.jpg) · [Sales MCP workflow](docs/MCP.md#sales-director)
+
+The [MCP guide](docs/MCP.md) covers all 47 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -164,8 +166,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 125 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **271** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 134 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **280** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

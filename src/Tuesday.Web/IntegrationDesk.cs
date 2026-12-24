@@ -21,6 +21,7 @@ public sealed class DraftInput
 
 public sealed class RuleInput
 {
+    public bool FillDates { get; set; }
     public bool Enabled { get; set; }
     public Channel Channel { get; set; }
     public string Subject { get; set; } = "Following up";
@@ -197,8 +198,20 @@ public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext 
         rule.Template = input.Template;
         rule.Channel = input.Channel;
         rule.Revision++;
+        var setting = await db.IntegrationSettings.SingleOrDefaultAsync(x => x.Provider == AutoKey);
+        if (setting == null && input.FillDates)
+        {
+            setting = new IntegrationSetting { TenantId = rule.TenantId, Provider = AutoKey, ProtectedData = "" };
+            db.Add(setting);
+        }
+        if (setting != null)
+        {
+            setting.ProtectedData = input.FillDates ? "on" : "off";
+            setting.Revision++;
+            setting.Updated = DateTimeOffset.UtcNow;
+        }
         db.AuditEntries.Add(AuditEntry.Record(rule.TenantId, rule.Owner, "integration.rule",
-            nameof(FollowRule), rule.TenantId.ToString(), rule.Enabled ? "Enabled" : "Paused"));
+            nameof(FollowRule), rule.TenantId.ToString(), rule.Enabled ? input.FillDates ? "Enabled with date assignment" : "Enabled" : "Paused"));
         await db.SaveChangesAsync();
         return true;
     }
@@ -209,12 +222,14 @@ public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext 
         if (rule == null) return 0;
         var account = gateway.Describe(rule.Channel).Account;
         if (account == "") return 0;
+        await FillDatesAsync();
         var today = SalesBook.Today;
         var count = 0;
         var candidates = (from d in Deals
             join c in Contacts on d.ContactId equals c.Id
             where d.FollowUp <= today && c.CompanyId == d.CompanyId &&
-                !db.Set<Delivery>().Any(x => x.DealId == d.Id && x.SourceRevision == d.Revision)
+                !db.Set<Delivery>().Any(x => x.DealId == d.Id && (x.SourceRevision == d.Revision ||
+                    x.State == DeliveryState.Review || x.State == DeliveryState.Sending || x.State == DeliveryState.Uncertain))
             orderby d.FollowUp, d.Id
             select new { Deal = d, c.Name, c.Email }).AsNoTracking().AsAsyncEnumerable();
         await foreach (var row in candidates)

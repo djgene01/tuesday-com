@@ -79,7 +79,7 @@ public static class LeadCapture
         }
         var today = SalesBook.Today;
         var deal = new Deal { TenantId = tenant, CompanyId = company.Id, ContactId = contact.Id, Name = name + " enquiry",
-            CloseDate = today.AddDays(30), FollowUp = today.AddDays(1), NextStep = "Confirm the enquiry and qualify the opportunity." };
+            CloseDate = today.AddDays(30), FollowUp = SalesDirector.BusinessDate(today,1), NextStep = "Confirm the enquiry and qualify the opportunity." };
         deal.SaveStage(SalesStage.Discovery, today);
         db.AddRange(deal,
             new LeadReceipt { TenantId = tenant, EventId = input.EventId, DealId = deal.Id },
