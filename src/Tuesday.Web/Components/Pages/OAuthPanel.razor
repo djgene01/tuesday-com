@@ -72,7 +72,7 @@
                     <code class="endpoint">@Callback</code>
                     <button type="button" data-copy-request hidden>Copy redirect URL</button>
                 </li>
-                <li>Allow these permissions and complete any provider review. <code>@ChannelOAuth.Scopes(Provider, app.BusinessId != "")</code></li>
+                <li>Allow these permissions and complete any provider review. <code>@ChannelOAuth.Scopes(Provider, app.BusinessId != "", app.Insights)</code></li>
                 <li>Save the app credentials below. Return here to sign in, approve access and confirm your sending account.</li>
             </ol>
             <EditForm Model="form" FormName="oauth-register" method="post" autocomplete="off" OnSubmit="Register">
@@ -97,6 +97,11 @@
                 {
                     <label>Organisation ID (optional)<input name="businessId" maxlength="30" value="@app.BusinessId" placeholder="Leave blank for your personal feed" /></label>
                     <p>Company posts require an approved app with <code>w_organization_social</code> and a member who can publish for that Page.</p>
+                }
+                @if (Provider is "LinkedIn" or "Facebook" or "Instagram")
+                {
+                    <label><input type="checkbox" name="insights" value="yes" checked="@app.Insights" /> Request analytics permissions for daily collection</label>
+                    <p>Save, then sign in again after app approval. LinkedIn requires an organisation. For Meta Business Login update the configuration too.</p>
                 }
                 @if (Provider == "WhatsApp")
                 {
@@ -198,7 +203,7 @@
         if (await Posted() is not { } data) return;
         string Field(string key) => data[key].ToString().Trim();
         var next = new ConnectionValues { ClientId = Field("oauthId"), ClientSecret = Field("oauthSecret"),
-            Version = Field("apiVersion"), BusinessId = Field("businessId"), LoginConfig = Field("loginConfig") };
+            Insights = Field("insights") == "yes", Version = Field("apiVersion"), BusinessId = Field("businessId"), LoginConfig = Field("loginConfig") };
         error = await Store.RegisterAsync(Provider, app.Revision, next, Http.RequestAborted);
         if (error == null) Nav.NavigateTo(Back);
         else registrationError = true;

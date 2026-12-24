@@ -73,7 +73,7 @@ Admins with a linked ChatGPT subscription can select **Companion image** on an i
 
 Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a configuration for Codex or Hermes. MCP and REST tokens have separate creation forms. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
 
-**Marketing → Intelligence** compares two weeks of social engagement, organic search, website conversions and linked CRM wins. [See the sample dashboard](docs/assets/intelligence.jpg) and [import daily performance](docs/MCP.md#campaign-intelligence).
+**Marketing → Intelligence** compares two weeks of social engagement, organic search, website conversions and linked CRM wins. [Configure daily collection and decline alerts](docs/marketing-hub.md#daily-collection). [See the sample dashboard](docs/assets/intelligence.jpg) and [import daily performance](docs/MCP.md#campaign-intelligence).
 
 The [MCP guide](docs/MCP.md) covers all 43 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
@@ -162,8 +162,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 114 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **260** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 121 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **267** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

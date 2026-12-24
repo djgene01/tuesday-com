@@ -33,6 +33,8 @@ public static class CampaignIntelligence
             "Search" => ("Organic clicks / search impressions", "Test a clearer title on a high-impression page."),
             _ => ("Engagements / impressions", "Test a new opening line with the same audience and image.")
         };
+        if (stream is "Facebook" or "Instagram" && rows.Any(x => x.Source.StartsWith("Auto ", StringComparison.Ordinal)))
+            metric = "Engagements / views";
         var advice = recent.Days + prior.Days < 14 ? "Complete both weeks before comparing rates."
             : rows.Select(x => x.Source).Distinct().Count() > 1 ? "Check changing sources before comparing."
             : recent.Volume == 0 || prior.Volume == 0 ? "Check tracking and exposure before comparing."
@@ -41,6 +43,12 @@ public static class CampaignIntelligence
             : recent.Volume < prior.Volume * 0.8m ? "Reach fell over 20%. Check distribution and tracking."
             : "Maintain the current approach and monitor next week.";
         return new(stream, metric, recent, prior, rows.Max(x => (DateOnly?)x.Day), advice);
+    }
+
+    public static async Task<DateOnly> Through(TuesdayDbContext db, Guid id)
+    {
+        var prefix = $"stats:{id:N}:";
+        return SalesBook.Today.AddDays(await db.IntegrationSettings.AnyAsync(x => x.Provider.StartsWith(prefix)) ? -4 : -1);
     }
 
     public static async Task<CampaignReport[]> ReportsAsync(TuesdayDbContext db, Campaign[] campaigns, DateOnly through)

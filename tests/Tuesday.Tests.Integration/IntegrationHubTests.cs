@@ -51,6 +51,89 @@ public sealed class IntegrationHubTests : IDisposable
         desk = new IntegrationDesk(db, caller, gateway);
     }
 
+    private sealed class InsightsHandler : HttpMessageHandler
+    {
+        public int Calls;
+        public bool Deny;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("Bearer fixture", req.Headers.Authorization!.ToString());
+            if (Deny) return new(HttpStatusCode.Forbidden);
+            var path = req.RequestUri!.AbsoluteUri;
+            var body = req.Content == null ? "" : await req.Content.ReadAsStringAsync(ct);
+            var json = path switch
+            {
+                _ when path.Contains("page_media_view") => """{"data":[{"name":"page_media_view","values":[{"value":200}]},{"name":"page_post_engagements","values":[{"value":8}]}]}""",
+                _ when path.Contains("total_interactions") => """{"data":[{"name":"views","total_value":{"value":200}},{"name":"total_interactions","total_value":{"value":8}}]}""",
+                _ when path.Contains("searchAnalytics") => """{"rows":[{"impressions":200,"clicks":8}]}""",
+                _ when path.Contains("runReport") => body.Contains("generate_lead")
+                    ? """{"rows":[{"metricValues":[{"value":"8"}]}]}""" : """{"rows":[{"metricValues":[{"value":"200"}]}]}""",
+                _ when path.Contains("organizationalEntity") => """{"elements":[{"totalShareStatistics":{"impressionCount":200,"clickCount":4,"commentCount":1,"likeCount":2,"shareCount":1}}]}""",
+                _ => throw new InvalidOperationException()
+            };
+            return new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    [Theory]
+    [InlineData("LinkedIn")]
+    [InlineData("Facebook")]
+    [InlineData("Instagram")]
+    [InlineData("Search")]
+    [InlineData("Website")]
+    public async Task AnalyticsUsesProviderMetrics(string stream)
+    {
+        using var client = new HttpClient(new InsightsHandler());
+        var reader = new AnalyticsReader(client);
+        var feed = new AnalyticsFeed(admin, Guid.NewGuid(), stream, "12345", "launch", "");
+        var pair = await reader.Read(feed, SalesBook.Today.AddDays(-4), "fixture", "202611", default);
+        Assert.Equal((200,8), pair!.Value);
+    }
+
+    [Fact]
+    public async Task AnalyticsPreservesImportsRetriesGapsAndAlertsOnce()
+    {
+        var handler = new InsightsHandler { Deny = true };
+        using var client = new HttpClient(handler);
+        var protection = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+        var service = new AnalyticsCollection(db, caller, new ConnectionStore(db,caller,protection,config),
+            protection, new AnalyticsReader(client));
+        var campaign = new Campaign { TenantId = company, Start = SalesBook.Today.AddDays(-20), End = SalesBook.Today };
+        db.Add(campaign);
+        db.Add(new CampaignDay { TenantId = company, CampaignId = campaign.Id, Day = SalesBook.Today.AddDays(-4),
+            Stream = "Facebook", Source = "Manual", Volume = 100, Responses = 2 });
+        await db.SaveChangesAsync();
+        var key = AnalyticsCollection.Key(campaign.Id,"Facebook");
+        Assert.NotNull(await service.Configure(campaign.Id,"Facebook",0,"1234567","","",false,false));
+        Assert.Null(await service.Configure(campaign.Id,"Facebook",0,"1234567","","",true,false));
+        await service.Collect(key,1,default);
+        await service.Collect(key,2,default);
+        Assert.Single(db.Set<Tuesday.Domain.Collaboration.Notification>());
+        handler.Deny = false;
+        await service.Collect(key,3,default);
+        await service.Collect(key,4,default);
+        Assert.Equal(15,handler.Calls);
+        Assert.Equal(14,await db.Set<CampaignDay>().CountAsync());
+        Assert.Single(db.Set<CampaignDay>().Where(x => x.Source == "Manual"));
+        Assert.Null(await service.Configure(campaign.Id,"Facebook",5,"","","",false,true));
+        Assert.Empty(db.IntegrationSettings);
+    }
+
+    [Fact]
+    public void PerformanceAlertNeedsComparableWeeks()
+    {
+        var end = SalesBook.Today.AddDays(-4);
+        var days = Enumerable.Range(0,14).Select(n => new CampaignDay { Day = end.AddDays(-n), Stream = "Search",
+            Volume = 200, Responses = n < 7 ? 8 : 10, Source = "Search Console" }).ToList();
+        bool Declined() => AnalyticsCollection.Declined(CampaignIntelligence.Compare("Search",days,end), days);
+        Assert.True(Declined());
+        days[0].Source = "Changed";
+        Assert.False(Declined());
+        days.RemoveAt(0);
+        Assert.False(Declined());
+    }
+
     [Theory]
     [InlineData(Channel.Gmail, "gmail.googleapis.com", "/messages/send")]
     [InlineData(Channel.Outlook, "graph.microsoft.com", "/sendMail")]

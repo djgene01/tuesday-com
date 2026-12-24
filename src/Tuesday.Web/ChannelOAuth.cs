@@ -21,13 +21,13 @@ public sealed class ChannelOAuth(HttpClient http)
     {
         "Gmail" => "Google", "Outlook" => "Microsoft", "LinkedIn" => "LinkedIn", _ => "Facebook"
     };
-    public static string Scopes(string p, bool organisation = false) => p switch
+    public static string Scopes(string p, bool organisation = false, bool insights = false) => p switch
     {
         "Gmail" => $"openid email {GmailSend}",
         "Outlook" => "offline_access User.Read Mail.Send",
-        "LinkedIn" => organisation ? "openid profile w_organization_social" : "openid profile w_member_social",
-        "Facebook" => "pages_show_list,pages_read_engagement,pages_manage_posts",
-        "Instagram" => "pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish",
+        "LinkedIn" => organisation ? "openid profile w_organization_social" + (insights ? " rw_organization_admin" : "") : "openid profile w_member_social",
+        "Facebook" => "pages_show_list,pages_read_engagement,pages_manage_posts" + (insights ? ",read_insights" : ""),
+        "Instagram" => "pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish" + (insights ? ",instagram_manage_insights" : ""),
         "WhatsApp" => "whatsapp_business_management,whatsapp_business_messaging",
         _ => throw new ArgumentException(nameof(p))
     };
@@ -65,7 +65,7 @@ public sealed class ChannelOAuth(HttpClient http)
             ["response_type"] = "code", ["client_id"] = app.ClientId, ["redirect_uri"] = redirect, ["state"] = state
         };
         if (Meta(p) && app.LoginConfig != "") q["config_id"] = app.LoginConfig;
-        else q["scope"] = Scopes(p, app.BusinessId != "");
+        else q["scope"] = Scopes(p, app.BusinessId != "", app.Insights);
         if (p is "Gmail" or "Outlook")
         {
             q["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));

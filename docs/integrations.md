@@ -105,3 +105,7 @@ Admins can delegate social approval and delivery under **Integrations → Agent 
 Open an approved Facebook, LinkedIn or Instagram request in **Integrations → Outbox**. Check the destination, copy and image. Choose a future date and time in SAST, check the approval box and select **Approve & schedule**. Instagram needs a publicly reachable HTTPS JPEG. Use the upcoming list to pause, reschedule or cancel. Cancel before editing the creative. A portal approval runs independently of the agent pause.
 
 Tuesday checks every 15 seconds on the server. After downtime it can catch up within one hour. Older jobs pause. Changed permissions, account or content can also pause delivery. Admins receive in-app alerts for blocked, rejected or uncertain jobs. Check the destination before taking action on an uncertain result. Tuesday does not automatically repeat it.
+
+## Analytics permissions
+
+[Configure daily reporting](marketing-hub.md#daily-collection) from Marketing → Intelligence. Analytics permissions are optional. Existing OAuth connections retain their previous scopes until an admin updates and reconnects them.

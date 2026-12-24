@@ -131,7 +131,7 @@ Existing clients with a standard `TUESDAY_API_TOKEN` and the repository's local 
 
 ### Campaign intelligence
 
-Use `tuesday_campaign_performance` with `campaign_id` and optional `through` (YYYY-MM-DD, default yesterday SAST). Review daily sources and revisions before importing. A management token can call `tuesday_record_performance` once per campaign, completed SAST day and stream. For example, replace the sample values with verified campaign data.
+Use `tuesday_campaign_performance` with `campaign_id` and optional `through` (YYYY-MM-DD, default yesterday SAST or four days ago for campaigns with automatic collection). Review daily sources and revisions before importing. Preserve automatic records. Meta automatic records use views, and automatic dates use provider reporting boundaries. See [daily collection](marketing-hub.md#daily-collection). A management token can call `tuesday_record_performance` once per campaign, completed SAST day and stream. For example, replace the sample values with verified campaign data.
 
 ```json
 {"campaign_id":"11111111-1111-4111-8111-111111111111","day":"2026-12-01","stream":"Website","volume":220,"responses":8,"source":"GA4 campaign report","revision":0}

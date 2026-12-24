@@ -55,6 +55,13 @@ builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
 builder.Services.AddHostedService<FollowWorker>();
 builder.Services.AddHostedService<SocialScheduler>();
+builder.Services.AddScoped<AnalyticsCollection>();
+builder.Services.AddHttpClient<AnalyticsReader>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+    client.MaxResponseContentBufferSize = 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHostedService<AnalyticsWorker>();
 builder.Services.AddHttpClient<ChannelGateway>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(55);

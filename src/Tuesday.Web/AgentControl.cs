@@ -177,7 +177,10 @@ public sealed partial class ExpertDesk
                 .OrderBy(c => c.End).ThenBy(c => c.Id).Take(12).ToArrayAsync();
             data["campaigns"] = campaigns.Select(c => new { c.Name, c.Start, c.End, budgetZar = c.Budget,
                 spendZar = c.Spend, c.Impressions, c.Clicks, c.Leads });
-            var reports = await CampaignIntelligence.ReportsAsync(db, campaigns, today.AddDays(-1));
+            var automatic = await db.IntegrationSettings.Where(x => x.Provider.StartsWith("stats:")).Select(x => x.Provider).ToListAsync();
+            var reports = new List<CampaignReport>();
+            foreach (var group in campaigns.GroupBy(c => automatic.Any(key => key.StartsWith($"stats:{c.Id:N}:", StringComparison.Ordinal))))
+                reports.AddRange(await CampaignIntelligence.ReportsAsync(db, group.ToArray(), today.AddDays(group.Key ? -4 : -1)));
             data["weeklyPerformance"] = reports.Select(r => new
             {
                 r.Name, r.Through,
@@ -185,7 +188,7 @@ public sealed partial class ExpertDesk
                     { x.Stream, x.Metric, x.Recent, x.Previous, x.Recommendation }),
                 sales = plan.Pipeline ? new { r.Wins, r.PriorWins, r.RevenueZar, r.PriorRevenueZar } : null
             });
-            data["performanceGuidance"] = "Compare the last seven completed days with the preceding seven. Missing data is unknown. Suggest one supported experiment for future drafts only.";
+            data["performanceGuidance"] = "Compare each reporting week through the indicated date to the prior week. Missing data is unknown. For supported declines draft a revised headline, CTA and measurable test for review. Never change schedules.";
         }
         if (plan.Pipeline)
         {

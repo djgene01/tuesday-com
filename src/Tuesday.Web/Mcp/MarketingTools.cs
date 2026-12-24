@@ -8,10 +8,10 @@ public sealed partial class MainAgent
 {
     private void MarketingTools()
     {
-        Add("campaign_performance", "Compare two completed 7-day SAST periods ending yesterday or through a specified day. Returns daily source records, revisions, CRM wins and suggested experiments. Missing rows are unknown.", false, async a =>
+        Add("campaign_performance", "Compare two completed 7-day SAST periods ending yesterday, four days ago for automatic feeds, or through a specified day. Returns daily source records, revisions, CRM wins and suggested experiments. Missing rows are unknown.", false, async a =>
         {
             var id = a.Key("campaign_id");
-            var through = a.Day("through") ?? SalesBook.Today.AddDays(-1);
+            var through = a.Day("through") ?? await CampaignIntelligence.Through(db, id);
             Check(through < SalesBook.Today && through.Year >= 2000, "Use a completed day since 2000.");
             var campaign = await db.Set<Campaign>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new ToolException("Campaign unavailable.");

@@ -36,4 +36,24 @@ Your library is private to you and your authorised MCP clients. Saving a post co
 
 Choose **Marketing → Intelligence**, pick a campaign and select **View campaign**. Expand daily sources to check the data behind each rate. [Sample dashboard with simulated data](assets/intelligence.jpg)
 
-Tuesday reads linked wins from Sales. External data must be supplied through [MCP imports](MCP.md#campaign-intelligence). Publishing access does not collect analytics. Scheduled Hermes experts with campaign context receive weekly signals for up to 12 campaigns ending in the last week or later. Enable pipeline context to include weekly sales. Ask the expert to propose one measurable test for future drafts. Publication still follows the outbox workflow.
+Tuesday reads linked wins from Sales. Use daily collection or supply external data through [MCP imports](MCP.md#campaign-intelligence). Publishing access does not collect analytics. Scheduled Hermes experts with campaign context receive weekly signals for up to 12 campaigns ending in the last week or later. Enable pipeline context to include weekly sales. Ask the expert to propose one measurable test for future drafts. Publication still follows the outbox workflow.
+
+## Daily collection
+
+Open **Marketing → Intelligence**, select a campaign, click **View campaign**, then **Manage daily collection**. An administrator connects each source individually. Save and collect queues the first check. Revisit the tab to see its status.
+
+| Source | Setup | What Tuesday counts |
+| --- | --- | --- |
+| Website | Enable the Google Analytics Data API. Grant the service account GA4 Viewer access. Enter the numeric property ID and exact session campaign name. | Sessions and generate_lead event counts in the property time zone. Confirm event tracking before interpreting zeros. |
+| Search | Enable the Search Console API. Give the service account read access. Use the exact site property and canonical HTTPS campaign URL. | Final organic impressions and clicks on that page by Pacific date. |
+| Facebook | Page token with read_insights and pages_read_engagement | Page media views and post engagements |
+| Instagram | Linked professional account with instagram_manage_insights | Views and total interactions |
+| LinkedIn | Organisation with rw_organization_admin and approved API access | Organic impressions and the sum of clicks, likes, comments and shares |
+
+For Google, create a dedicated service account in Google Cloud and paste its JSON key only into the admin form. Tuesday encrypts it with tenant and source specific data protection. Keep the key ring persistent. Disconnect stops future collection and removes the saved configuration. Revoke unused keys in Google Cloud.
+
+For social reporting, enable the integration, select the optional analytics permissions in OAuth settings and sign in again if necessary. Update Meta Business Login configuration separately when applicable. Social requests use UTC day boundaries. Only confirm dedicated accounts. These totals include all account activity for the day. Shared accounts need campaign-specific imports. LinkedIn personal profiles are unsupported.
+
+The worker checks every minute for feeds due at 05:00 SAST. It fills missing campaign dates inside the last 14 reporting days, ending four days ago. Existing rows remain intact. The same cutoff applies to the whole campaign report. Confirm that the campaign dates cover the intended period. Provider errors are retried at the next daily check. After a configuration change save again to request an earlier check.
+
+Tuesday notifies the connecting admin in the portal on a collection error or a relative decline of at least 20% in volume or response rate. A comparison needs 14 days from a consistent source and at least 100 denominator events per week. Scheduled Hermes experts with campaign context receive guidance to propose a revised headline, call to action and test. No publication, spending or schedule changes are authorised by collection.

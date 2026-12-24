@@ -273,6 +273,7 @@
         @if (report is { } r)
         {
             <h2>@r.Name</h2>
+            @if (Admin) { <a class="outline" href="/marketing/collection?id=@r.Id">Manage daily collection →</a> }
             <p>@r.Through.AddDays(-6).ToString("dd MMM") – @r.Through.ToString("dd MMM yyyy") compared with @r.Through.AddDays(-13).ToString("dd MMM") – @r.Through.AddDays(-7).ToString("dd MMM yyyy")</p>
             <div class="metrics">
                 <article><p>Won revenue</p><strong>@Money(r.RevenueZar)</strong><p>Previously @Money(r.PriorRevenueZar)</p></article>
@@ -303,7 +304,7 @@
                     </article>
                 }
                 <article><h2>Connect your data</h2>
-                    <p>Ask Astra to import verified daily campaign totals from your reports with <code>tuesday_record_performance</code>. Include the source and date for each channel.</p>
+                    <p>An admin can connect a reporting source for daily collection. Automatic reports allow four days for processing. Astra can also import verified totals.</p>
                     <p>Publishing connections alone do not import analytics. Missing days stay blank. Link deals to this campaign in Sales to track wins automatically.</p>
                     <a href="/marketing?view=edit">Create a test draft →</a>
                 </article>
@@ -467,9 +468,10 @@
             var campaign = Id.HasValue ? campaigns.GetValueOrDefault(Id.Value) : campaigns.Values.FirstOrDefault();
             if (campaign != null)
             {
-                report = (await CampaignIntelligence.ReportsAsync(Db, [campaign], today.AddDays(-1))).Single();
+                var through = await CampaignIntelligence.Through(Db, campaign.Id);
+                report = (await CampaignIntelligence.ReportsAsync(Db, [campaign], through)).Single();
                 dailyHistory = await Db.Set<CampaignDay>().AsNoTracking().Where(x => x.CampaignId == campaign.Id &&
-                    x.Day < today && x.Day >= today.AddDays(-14)).OrderByDescending(x => x.Day).ToListAsync();
+                    x.Day <= through && x.Day >= through.AddDays(-13)).OrderByDescending(x => x.Day).ToListAsync();
             }
             return;
         }

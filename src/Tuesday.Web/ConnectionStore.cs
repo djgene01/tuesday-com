@@ -24,6 +24,7 @@ public sealed class ConnectionValues
     public string Owner { get; set; } = "";
     public string Expert { get; set; } = "";
     public int Revision { get; set; }
+    public bool Insights { get; set; }
     public bool AgentMayEnable { get; set; }
     public bool SignedIn { get; set; }
     public DateTimeOffset? Expires { get; set; }

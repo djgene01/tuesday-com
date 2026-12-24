@@ -1,0 +1,123 @@
+@page "/marketing/collection"
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Domain.Tenancy
+@using Tuesday.Infrastructure.Persistence
+@using Microsoft.EntityFrameworkCore
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject Tuesday.Application.Tenancy.ITenantContext Tenant
+@inject TuesdayDbContext Db
+@inject AnalyticsCollection Collector
+@inject ConnectionStore Connections
+@inject NavigationManager Nav
+
+<PageTitle>Daily collection · Tuesday</PageTitle>
+<div class="hub">
+    <header><div><small>MARKETING INTELLIGENCE</small><h1>Daily collection</h1></div></header>
+    <a href="/marketing?view=intelligence&id=@Id">← Campaign intelligence</a>
+    @if (campaign == null)
+    {
+        <article>Open a campaign from Intelligence as an administrator.</article>
+    }
+    else
+    {
+        <h2>@campaign.Name</h2>
+        <nav>
+            @foreach (var item in CampaignIntelligence.Streams)
+            {
+                <a class="@(item == stream ? "selected" : "")" href="/marketing/collection?id=@Id&stream=@item">@item</a>
+            }
+        </nav>
+        <div class="split">
+            <article>
+                <h2>@stream</h2>
+                <p>@(current?.Status ?? (revision > 0 ? "Unreadable settings. Disconnect and reconnect." : "Not connected"))</p>
+                @if (error != null) { <p role="alert">@error</p> }
+                <EditForm FormName="collection" method="post" Model="model" OnSubmit="Save">
+                    <input type="hidden" name="version" value="@revision" />
+                    @if (stream is "Website" or "Search")
+                    {
+                        <label>@(stream == "Website" ? "GA4 property ID" : "Search Console property")
+                            <input name="account" value="@current?.Account" placeholder="@(stream == "Website" ? "123456789" : "sc-domain:example.com")" />
+                        </label>
+                        <label>@(stream == "Website" ? "Exact session campaign name" : "Exact canonical page URL")
+                            <input name="filter" value="@current?.Filter" placeholder="@(stream == "Website" ? "spring-launch" : "https://example.com/launch")" />
+                        </label>
+                        <label>Google service account JSON key
+                            <textarea name="credential" rows="4" autocomplete="off" maxlength="12000" placeholder="@(current == null ? "Paste JSON here" : "Leave blank to keep saved key")"></textarea>
+                        </label>
+                    }
+                    else
+                    {
+                        <p>Current connection · @account</p>
+                        @if (current != null) { <p>Reporting account · @current.Account</p> }
+                        <input type="hidden" name="account" value="@account" />
+                        <label><input type="checkbox" name="dedicated" value="yes" /> This account is dedicated to this campaign. Attribute all account activity during the campaign to it.</label>
+                    }
+                    <div class="actions">
+                        <button class="primary" name="action" value="save">Save and collect</button>
+                        @if (revision > 0) { <button class="outline" name="action" value="remove">Disconnect</button> }
+                    </div>
+                </EditForm>
+            </article>
+            <article>
+                <h2>How to connect</h2>
+                @if (stream is "Website" or "Search")
+                {
+                    <ol>
+                        <li>In Google Cloud, enable the @(stream == "Website" ? "Google Analytics Data API" : "Google Search Console API") and create a service account.</li>
+                        <li>Grant its email read access to the property. Create a JSON key under Service accounts → Keys and paste it here. Tuesday encrypts the key.</li>
+                        @if (stream == "Website")
+                        { <li>Use the numeric property ID from GA4 Admin and your exact campaign name. Verify the site fires generate_lead on a successful enquiry. Sessions and lead events use the property time zone.</li> }
+                        else
+                        { <li>Copy the exact property and campaign landing page. Google reports final organic clicks and impressions by Pacific date.</li> }
+                    </ol>
+                }
+                else
+                {
+                    <p>Enable the account in <a href="/integrations">Integrations</a>. Use an access token with @permission. In the OAuth app settings select Request analytics permissions, save and sign in again after provider approval.</p>
+                    <p>@(stream == "LinkedIn" ? "Organisation impressions and organic clicks, likes, comments and shares." : "Account views and interactions. Views can include repeat plays.") Daily requests use UTC boundaries.</p>
+                    <p>For shared accounts, use campaign-specific imports via Astra instead.</p>
+                }
+                <h2>What happens next</h2>
+                <p>Collection starts on the next server check and runs daily at 05:00 SAST. Tuesday fills missing campaign dates in a 14-day window ending four days ago. Disconnecting retains history.</p>
+                <p>The connecting admin receives failure and decline alerts. Scheduled Hermes experts with campaign access can propose draft changes for review.</p>
+            </article>
+        </div>
+    }
+</div>
+@code {
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public string? Stream { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private Campaign? campaign;
+    private AnalyticsFeed? current;
+    private string stream = "Website", account = "";
+    private string? error;
+    private int revision;
+    private string permission => stream switch
+    {
+        "LinkedIn" => "rw_organization_admin for a LinkedIn organisation",
+        "Instagram" => "instagram_manage_insights for the professional account",
+        _ => "read_insights and pages_read_engagement for the Facebook Page"
+    };
+    protected override async Task OnInitializedAsync()
+    {
+        if (Tenant.Role != TenantRole.Admin || Id == null) return;
+        campaign = await Db.Set<Campaign>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == Id);
+        if (campaign == null) return;
+        if (Stream != null && CampaignIntelligence.Streams.Contains(Stream)) stream = Stream;
+        (current, revision) = await Collector.Current(campaign.Id, stream);
+        if (stream is not ("Website" or "Search")) account = Connections.Read(stream).Account;
+    }
+    private async Task Save()
+    {
+        if (campaign == null) return;
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["version"], out var version)) return;
+        error = await Collector.Configure(campaign.Id, stream, version, form["account"].ToString().Trim(),
+            form["filter"].ToString().Trim(), form["credential"].ToString().Trim(),
+            form["dedicated"] == "yes", form["action"] == "remove");
+        if (error == null) Nav.NavigateTo($"/marketing/collection?id={campaign.Id}&stream={stream}");
+    }
+}
