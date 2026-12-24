@@ -489,6 +489,8 @@ public sealed class TuesdayDbContext(
         builder.Entity<ExpertTurn>().HasIndex(x => new { x.TenantId, x.OwnerId, x.PlanId, x.State });
         builder.Entity<Delivery>(entity =>
         {
+            entity.Property(x => x.ScheduleRevision).HasDefaultValue(0).IsConcurrencyToken();
+            entity.HasIndex(x => new { x.State, x.ScheduledAt });
             entity.HasIndex(x => new { x.TenantId, x.Origin }).IsUnique();
             entity.HasIndex(x => new { x.TenantId, x.State, x.Created });
             entity.Property(x => x.State).IsConcurrencyToken();

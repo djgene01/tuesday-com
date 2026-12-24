@@ -139,6 +139,33 @@
                     }
                     @if (job.State is DeliveryState.Sending or DeliveryState.Uncertain)
                     { <p>Check the provider before attempting another delivery. Tuesday will not retry automatically.</p> }
+                    @if (job.ScheduledAt is { } due)
+                    {
+                        <p><strong>Publication time · @When(due) SAST</strong></p>
+                        @if (job.ScheduleTokenId != null) { <p>Delegated to an MCP agent. Its access is checked again at publication.</p> }
+                    }
+                    @if (Desk.Admin && ChannelGateway.Social(job.Channel) &&
+                        job.State is DeliveryState.Review or DeliveryState.Scheduled or DeliveryState.Paused)
+                    {
+                        <EditForm Model="decision" method="post" FormName="schedule" OnSubmit="SchedulePost">
+                            <input type="hidden" name="version" value="@job.ScheduleRevision" />
+                            <label>Publish automatically · South African time
+                                <input type="datetime-local" name="due" value="@(job.ScheduledAt?.ToOffset(TimeSpan.FromHours(2)).ToString("yyyy-MM-ddTHH:mm"))" />
+                            </label>
+                            <label><input type="checkbox" name="confirmed" value="yes" /> I approve this public post, destination and publication time.</label>
+                            <p>Scheduling here uses your admin approval, independent of the agent pause. Missed posts over an hour late are paused.</p>
+                            <footer>
+                                @if (job.State == DeliveryState.Review)
+                                { <button class="primary" name="action" value="schedule">Approve &amp; schedule</button> }
+                                else
+                                {
+                                    <button class="primary" name="action" value="reschedule">@(job.State == DeliveryState.Paused ? "Resume at selected time" : "Reschedule")</button>
+                                    @if (job.State == DeliveryState.Scheduled) { <button name="action" value="pause">Pause</button> }
+                                    <button name="action" value="cancel">Cancel schedule</button>
+                                }
+                            </footer>
+                        </EditForm>
+                    }
                     @if (job.State == DeliveryState.Review)
                     {
                         var ready = selected.Enabled && selected.Account == job.Account;
@@ -150,7 +177,7 @@
                             }
                             else { <p>Waiting for an administrator to approve delivery.</p> }
                             <footer><button name="action" value="cancel">Cancel request</button>
-                            @if (Desk.Admin) { <button name="action" value="send" disabled="@(!ready)" class="primary">@(ChannelGateway.Social(job.Channel) ? "Approve & publish" : "Approve & send")</button> }</footer>
+                            @if (Desk.Admin) { <button name="action" value="send" disabled="@(!ready)" class="primary">@(ChannelGateway.Social(job.Channel) ? "Publish now" : "Approve & send")</button> }</footer>
                         </EditForm>
                     }
                     <a class="lead" href="/integrations?view=outbox">← All deliveries</a>
@@ -162,19 +189,23 @@
     {
         <section class="panel journal">
             <div class="sectionTop"><h2>@(Desk.Admin ? "Team outbox" : "My outbox")</h2><a href="/integrations?view=outbox&waiting=@(!Waiting)">@(Waiting ? "Show all" : "Awaiting approval")</a></div>
+            <div class="picker">
+                <a class="btn" href="/integrations?view=outbox">All deliveries</a>
+                <a class="btn @(Upcoming ? "chosen" : "")" href="/integrations?view=outbox&upcoming=true">Scheduled &amp; paused</a>
+            </div>
             @if (deliveries.Count == 0) { <p>No deliveries here yet.</p> }
             @foreach (var d in deliveries.Take(20))
             {
                 <a class="row" href="/integrations?view=outbox&id=@d.Id">
                     @Badge(d.Channel)
                     <div class="name"><h3>@(d.Recipient.Length == 0 ? Title(d.Channel) : d.Recipient)</h3>
-                        <p>@d.Channel · @When(d.Created) SAST · @(d.Subject.Length == 0 ? d.Body : d.Subject)</p></div>
+                        <p>@d.Channel · @When(d.ScheduledAt ?? d.Created) SAST · @(d.Subject.Length == 0 ? d.Body : d.Subject)</p></div>
                     <span class="status @(d.State == DeliveryState.Review ? "ready" : "")">@d.State →</span>
                 </a>
             }
             <div class="pages">
-                @if (page > 1) { <a href="/integrations?view=outbox&waiting=@Waiting&page=@(page-1)">← Newer</a> }
-                @if (deliveries.Count > 20) { <a href="/integrations?view=outbox&waiting=@Waiting&page=@(page+1)">Older →</a> }
+                @if (page > 1) { <a href="/integrations?view=outbox&waiting=@Waiting&upcoming=@Upcoming&page=@(page-1)">← Newer</a> }
+                @if (deliveries.Count > 20) { <a href="/integrations?view=outbox&waiting=@Waiting&upcoming=@Upcoming&page=@(page+1)">Older →</a> }
             </div>
         </section>
     }
@@ -235,6 +266,7 @@
     [SupplyParameterFromQuery] public Guid? Deal { get; set; }
     [SupplyParameterFromQuery] public Guid? Turn { get; set; }
     [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public bool Upcoming { get; set; }
     [SupplyParameterFromQuery] public bool Waiting { get; set; }
     [SupplyParameterFromQuery] public int? Page { get; set; }
     [CascadingParameter] private HttpContext Http { get; set; } = default!;
@@ -255,7 +287,7 @@
     private List<LeadReceipt> leads = [];
     private string Compose(Channel c) => $"/integrations?view=compose&via={c}" +
         (Deal != null ? $"&deal={Deal}" : Turn != null ? $"&turn={Turn}" : "");
-    private static string When(DateTimeOffset date) => date.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM · HH:mm");
+    private static string When(DateTimeOffset date) => date.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy · HH:mm");
     private static string Title(Channel c) => c switch { Channel.Outlook => "Microsoft 365", Channel.Gmail => "Google Workspace", Channel.WhatsApp => "WhatsApp Business", _ => c.ToString() };
     private static string Purpose(Channel c) => c switch
     {
@@ -303,8 +335,12 @@
             else
             {
                 page = Math.Clamp(Page ?? 1, 1, 1000000);
-                deliveries = await outbox.Where(d => !Waiting || d.State == DeliveryState.Review)
-                    .OrderByDescending(d => d.Created).ThenByDescending(d => d.Id).Skip((page - 1) * 20).Take(21).ToListAsync();
+                var sorted = Upcoming
+                    ? outbox.Where(d => d.State == DeliveryState.Scheduled || d.State == DeliveryState.Paused)
+                        .OrderBy(d => d.ScheduledAt).ThenBy(d => d.Id)
+                    : outbox.Where(d => !Waiting || d.State == DeliveryState.Review)
+                        .OrderByDescending(d => d.Created).ThenByDescending(d => d.Id);
+                deliveries = await sorted.Skip((page - 1) * 20).Take(21).ToListAsync();
             }
         }
         if (tab == "rules")
@@ -361,6 +397,18 @@
             Nav.NavigateTo("/integrations?view=rules");
         }
         catch (DbUpdateException) { error = "Refresh to check the latest rule and outbox."; }
+    }
+
+    private async Task SchedulePost()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (job == null || !int.TryParse(form["version"], out var version)) return;
+        try
+        {
+            error = await Desk.ScheduleAsync(job.Id, version, form["action"].ToString(), form["due"], form["confirmed"] == "yes");
+            if (error == null) Nav.NavigateTo($"/integrations?view=outbox&id={job.Id}");
+        }
+        catch (DbUpdateException) { error = "Schedule changed. Refresh the outbox."; }
     }
 
     private async Task Decide()

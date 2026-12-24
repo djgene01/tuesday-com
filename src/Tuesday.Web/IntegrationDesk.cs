@@ -28,7 +28,7 @@ public sealed class RuleInput
     public int Revision { get; set; }
 }
 
-public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, ChannelGateway gateway)
+public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, ChannelGateway gateway)
 {
     public Guid? QueuedId { get; private set; }
     public bool Admin => tenant.IsResolved && tenant.Role == TenantRole.Admin;
@@ -126,6 +126,11 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             return null;
         }
         if (!Admin || action != "send" || !confirmed) return "An administrator must confirm this exact delivery.";
+        return await SendAsync(job);
+    }
+
+    private async Task<string?> SendAsync(Delivery job)
+    {
         var settings = gateway.Describe(job.Channel);
         if (!settings.Enabled || settings.Account != job.Account) return "Check the sending account and enable delivery first.";
         Creative? post = null;
@@ -164,6 +169,8 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
         if (post != null) marketing.RecordDelivery(post, job);
         if (job.State == DeliveryState.Rejected) job.Origin = null;
         Audit(job, result.State.ToString());
+        if (job.ScheduledAt != null && result.State != DeliveryState.Accepted)
+            await NotifyScheduleAsync(job, result.Note);
         if (job.DealId is Guid deal && job.State == DeliveryState.Accepted)
             db.Add(new DealEvent { TenantId = job.TenantId, DealId = deal, ActorId = job.Reviewer!.Value,
                 Summary = $"{job.Channel} accepted a follow-up email." });

@@ -3,7 +3,7 @@
 namespace Tuesday.Domain.Workspaces;
 
 public enum Channel { Gmail, Outlook, WhatsApp, LinkedIn, Facebook, Instagram }
-public enum DeliveryState { Review, Sending, Accepted, Cancelled, Rejected, Uncertain }
+public enum DeliveryState { Review, Sending, Accepted, Cancelled, Rejected, Uncertain, Scheduled, Paused }
 
 public sealed class Delivery : ITenantOwned
 {
@@ -23,6 +23,9 @@ public sealed class Delivery : ITenantOwned
     public Guid? CreativeId { get; init; }
     public int? SourceRevision { get; init; }
     public string? Origin { get; set; }
+    public DateTimeOffset? ScheduledAt { get; set; }
+    public Guid? ScheduleTokenId { get; set; }
+    public int ScheduleRevision { get; set; }
     public DeliveryState State { get; set; }
     public string Result { get; set; } = "";
 }

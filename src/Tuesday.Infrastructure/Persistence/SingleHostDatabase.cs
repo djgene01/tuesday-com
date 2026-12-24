@@ -51,6 +51,18 @@ public sealed class SingleHostDatabase(string connectionString) : IDbConnectionF
                 Revision INTEGER NOT NULL, Updated TEXT NOT NULL, PRIMARY KEY (TenantId, Provider)
             );
             """);
+        check.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='Delivery' AND NOT EXISTS (SELECT 1 FROM pragma_table_info('Delivery') WHERE name='ScheduledAt')";
+        if (Convert.ToInt32(await check.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture) == 1)
+        {
+            await using var upgrade = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE Delivery ADD COLUMN ScheduledAt INTEGER NULL;
+                ALTER TABLE Delivery ADD COLUMN ScheduleTokenId TEXT NULL;
+                ALTER TABLE Delivery ADD COLUMN ScheduleRevision INTEGER NOT NULL DEFAULT 0;
+                CREATE INDEX IX_Delivery_State_ScheduledAt ON Delivery (State, ScheduledAt);
+                """);
+            await upgrade.CommitAsync();
+        }
         if (version == 1) return;
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("""

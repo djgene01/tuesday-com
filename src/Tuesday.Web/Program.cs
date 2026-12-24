@@ -54,6 +54,7 @@ builder.Services.AddScoped<ExecutiveDesk>();
 builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
 builder.Services.AddHostedService<FollowWorker>();
+builder.Services.AddHostedService<SocialScheduler>();
 builder.Services.AddHttpClient<ChannelGateway>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(55);

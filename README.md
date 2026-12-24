@@ -35,7 +35,7 @@ The screenshots use fictional accounts and sample figures from an HR for I.T wal
 ### Follow a lead through Tuesday
 
 1. **Plan the work.** Create a campaign in **Marketing**. Use a [workspace board](docs/screenshots.md#workspace-and-boards) to assign tasks, add dependencies and discuss blockers. Switch between table, Kanban, calendar, timeline and Gantt views.
-2. **Review the creative.** Save a post in **Creative studio**. Request feedback from the team or a named partner guest. Calendar dates help with planning. External publication requires a separate delivery decision.
+2. **Review the creative.** Save a post in **Creative studio**. Request feedback from the team or a named partner guest. Calendar dates help with planning. For automatic publication, open the approved delivery in **Integrations → Outbox**, choose a South African time and select **Approve & schedule**. [Schedule a campaign via MCP](docs/MCP.md#schedule-social-posts)
 3. **Capture the enquiry.** Add a company and contact in **CRM** and log the conversation. A configured [website lead form](docs/integrations.md#website-enquiries) can create the contact, interaction and Discovery deal together.
 4. **Follow up.** Open **Sales**, set a value in rand, choose a follow-up date and link the source campaign or referring partner. A board row and a CRM deal are independent records.
 5. **Measure the result.** Mark the deal won or lost. In the [Command centre](docs/executive.md), compare the selected reporting window with the upcoming forecast. Campaign ROI uses lifetime figures and needs attributed wins, direct costs and spend.
@@ -73,7 +73,7 @@ Admins with a linked ChatGPT subscription can select **Companion image** on an i
 
 Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a configuration for Codex or Hermes. MCP and REST tokens have separate creation forms. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
 
-The [MCP guide](docs/MCP.md) covers all 40 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
+The [MCP guide](docs/MCP.md) covers all 41 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Under [Agent publishing](docs/MCP.md#delegate-social-publishing), admins can delegate internal approval and social publishing per management token and channel. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -160,8 +160,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 108 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **254** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 112 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **258** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

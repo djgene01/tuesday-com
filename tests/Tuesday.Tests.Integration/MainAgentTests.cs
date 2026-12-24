@@ -146,6 +146,39 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     }
 
     [Fact]
+    public async Task ScheduledPostChecksDelegationAgainAtDispatch()
+    {
+        var main = await Issue(true);
+        var tokenId = (await Tokens.ListAsync(owner)).Single().Id;
+        await using var db = CreateDbContext();
+        var policy = new PublishingAccess(db, tenant);
+        var post = new Creative { TenantId = company, Channel = "LinkedIn", Copy = "Launch", CampaignId = Guid.NewGuid(), Revision = 7,
+            State = CreativeState.Approved };
+        db.Add(post);
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Call(string tool, object args) => (await Rpc(main, "tools/call",
+            new { name = "tuesday_" + tool, arguments = args })).GetProperty("result");
+        var queued = await Call("queue_delivery", new { channel = "LinkedIn", creative_id = post.Id, revision = 7 });
+        var id = queued.GetProperty("structuredContent").GetProperty("id").GetGuid();
+        var args = new { id, channel = "LinkedIn", creative_id = post.Id, revision = 7, schedule_revision = 0,
+            action = "schedule", publish_at = "2099-09-20T08:30", confirm = true };
+        Assert.True((await Call("schedule_delivery", args)).GetProperty("isError").GetBoolean());
+        Assert.True(await policy.SaveAsync(tokenId, 0, new(SocialAccess.Draft, SocialAccess.Publish, SocialAccess.Queue)));
+        Assert.False((await Call("schedule_delivery", args)).GetProperty("isError").GetBoolean());
+        var upcoming = await Call("list_outbox", new { campaign_id = post.CampaignId, state = "Scheduled" });
+        Assert.Contains(id.ToString(), upcoming.GetProperty("structuredContent").ToString());
+        Assert.True(await Tokens.RevokeAsync(owner, tokenId));
+        var job = await db.Set<Delivery>().SingleAsync(x => x.Id == id);
+        job.ScheduledAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        using var client = new HttpClient(new MockPublisher(this));
+        var desk = new IntegrationDesk(db, tenant, new ChannelGateway(client, new ConfigurationBuilder().Build(), tenant));
+        await desk.RunScheduledAsync(id);
+        Assert.Equal(DeliveryState.Paused, job.State);
+        Assert.Equal(0, sends);
+    }
+
+    [Fact]
     public async Task DelegatedPublishingIsBoundToOneTokenChannelAndReviewedRevision()
     {
         var main = await Issue(true);

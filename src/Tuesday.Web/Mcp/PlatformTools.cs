@@ -93,20 +93,25 @@ public sealed partial class MainAgent
             Saved(await gateway.RepairFacebookAsync(a.Int("revision"), ct));
             return gateway.FacebookStatus();
         }, Revision);
-        Add("list_outbox", "Inspect delivery requests and status. Pass id for the social destination, copy and media before approving.", false, async a =>
+        Add("list_outbox", "Inspect deliveries. Filter by campaign_id or state such as Scheduled or Paused. scheduledAt is UTC. Pass id for the social destination, copy and media before approving.", false, async a =>
         {
             var id = a.Optional("id");
             var q = Get<IntegrationDesk>().Outbox.AsNoTracking().Where(x => id == null || x.Id == id);
+            if (a.Optional("campaign_id") is Guid campaign)
+            {
+                var posts = Get<MarketingDesk>().Visible.Where(x => x.CampaignId == campaign);
+                q = q.Where(x => posts.Any(post => post.Id == x.CreativeId));
+            }
             if (a.Has("state"))
             {
                 var state = Enum.Parse<DeliveryState>(a.Text("state"));
                 q = q.Where(x => x.State == state);
             }
             return a.Page(await q.OrderByDescending(x => x.Created).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
-                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.Result,
+                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.ScheduledAt, x.ScheduleRevision, x.Result,
                     social = id != null && (x.Channel == Channel.Facebook || x.Channel == Channel.LinkedIn || x.Channel == Channel.Instagram)
                         ? new { x.Account, x.Body, x.Image } : null }).ToListAsync(ct));
-        }, Id("id", false), Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
+        }, Id("id", false), Id("campaign_id", false), Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
         Add("queue_delivery", "Prepare an outbox request for approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn and Facebook include the approved image. Instagram requires image URL.", true, async a =>
         {
             var channel = Enum.Parse<Channel>(a.Text("channel"));

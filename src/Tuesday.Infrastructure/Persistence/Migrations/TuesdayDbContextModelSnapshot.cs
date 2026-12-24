@@ -1767,6 +1767,18 @@ namespace Tuesday.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("Reviewer")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ScheduleRevision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("ScheduleTokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ScheduledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("SourceRevision")
                         .HasColumnType("integer");
 
@@ -1782,6 +1794,8 @@ namespace Tuesday.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("State", "ScheduledAt");
 
                     b.HasIndex("TenantId", "Origin")
                         .IsUnique();

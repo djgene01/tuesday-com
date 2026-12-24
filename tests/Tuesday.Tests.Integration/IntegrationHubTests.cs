@@ -107,6 +107,52 @@ public sealed class IntegrationHubTests : IDisposable
     }
 
     [Fact]
+    public async Task ScheduleUsesSastAndRequiresFreshConfirmationBeforeResuming()
+    {
+        var (_, job) = await LinkedInWithImage();
+        const string future = "2099-09-20T08:30";
+        Assert.NotNull(await desk.ScheduleAsync(job.Id, 0, "schedule", future, false));
+        Assert.NotNull(await desk.ScheduleAsync(job.Id, 0, "schedule", "2020-01-01T01:00", true));
+        Assert.Null(await desk.ScheduleAsync(job.Id, 0, "schedule", future, true));
+        Assert.Equal(new DateTimeOffset(2099, 9, 20, 6, 30, 0, TimeSpan.Zero), job.ScheduledAt);
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Null(await desk.ScheduleAsync(job.Id, 1, "pause", null, false));
+        job.ScheduledAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Empty(transport.Requests);
+        Assert.NotNull(await desk.ScheduleAsync(job.Id, 1, "reschedule", future, true));
+        Assert.Null(await desk.ScheduleAsync(job.Id, 2, "reschedule", future, true));
+        job.ScheduledAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Equal(3, transport.Requests.Count);
+        Assert.Equal(DeliveryState.Accepted, job.State);
+    }
+
+    [Theory]
+    [InlineData(65)]
+    [InlineData(1)]
+    public async Task MissedOrDisabledSchedulesPauseAndAlertAdmins(int minutes)
+    {
+        var (_, job) = await LinkedInWithImage();
+        db.Add(Membership.Create(company, admin, TenantRole.Admin));
+        await db.SaveChangesAsync();
+        Assert.Null(await desk.ScheduleAsync(job.Id, 0, "schedule", "2099-09-20T08:30", true));
+        job.ScheduledAt = DateTimeOffset.UtcNow.AddMinutes(-minutes);
+        if (minutes == 1) config[Prefix(Channel.LinkedIn) + "Enabled"] = "false";
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Equal(DeliveryState.Paused, job.State);
+        Assert.Single(db.Set<Tuesday.Domain.Collaboration.Notification>());
+        Assert.Null(await desk.ScheduleAsync(job.Id, 2, "cancel", null, false));
+        Assert.Null(job.Origin);
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
     public async Task OAuthRefreshUsesOnlyTokenServiceAndThenSendsWithAccessToken()
     {
         var key = Prefix(Channel.Gmail);

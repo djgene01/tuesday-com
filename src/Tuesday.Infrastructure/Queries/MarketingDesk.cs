@@ -73,6 +73,9 @@ public sealed class MarketingDesk(TuesdayDbContext db, ITenantContext tenant)
             : await Visible.SingleOrDefaultAsync(x => x.Id == id);
         if (c == null || c.Revision != input.Revision || c.State is not (CreativeState.Draft or CreativeState.Changes or CreativeState.Approved))
             return "Item changed or locked. Refresh to continue.";
+        if (id != null && await db.Set<Delivery>().AnyAsync(d => d.CreativeId == id &&
+            (d.State == DeliveryState.Scheduled || d.State == DeliveryState.Paused)))
+            return "Cancel the schedule in the outbox before editing this post.";
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 140 || string.IsNullOrWhiteSpace(input.Copy) ||
             input.Copy.Length > 6000 || !Channels.Contains(input.Channel)) return "Check the title, channel and copy.";
         if (!await db.Set<Campaign>().AnyAsync(x => x.Id == c.CampaignId && x.Start <= input.Day && x.End >= input.Day))

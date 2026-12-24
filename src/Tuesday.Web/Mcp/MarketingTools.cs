@@ -138,6 +138,22 @@ public sealed partial class MainAgent
             var saved = Tracked<Creative>();
             return new { saved.Id, saved.State, saved.Revision };
         }, Id(), Revision, Choice("channel", socialChannels, true));
+        Add("schedule_delivery", "Schedule one approved social outbox request for automatic PUBLIC delivery, or reschedule, pause or cancel it. Inspect list_outbox by id first. Match channel, creative_id, source revision and schedule_revision (initially 0). Schedule/reschedule requires confirm=true and publish_at in SAST YYYY-MM-DDTHH:mm. Rescheduling resumes a paused post. Repeat for each campaign item.", true, async a =>
+        {
+            var channel = Enum.Parse<Channel>(a.Text("channel"));
+            var id = a.Key();
+            var creative = a.Key("creative_id");
+            var revision = a.Int("revision");
+            var desk = Get<IntegrationDesk>();
+            var job = await desk.Outbox.SingleOrDefaultAsync(x => x.Id == id && x.Channel == channel &&
+                x.CreativeId == creative && x.SourceRevision == revision, ct);
+            if (job == null) throw new ToolException("Request changed or unavailable. Check list_outbox.");
+            Saved(await desk.ScheduleAsync(id, a.Int("schedule_revision"), a.Text("action"),
+                a.Text("publish_at"), a.Bool("confirm"), tokenId));
+            return new { job.Id, job.State, job.ScheduledAt, job.ScheduleRevision, link = "/integrations?view=outbox&id=" + id };
+        }, Id(), Id("creative_id"), Revision, Choice("channel", socialChannels, true),
+            N("schedule_revision", required: true), Choice("action", ["schedule", "reschedule", "pause", "cancel"], true),
+            S("publish_at", 16, false, "South African time, e.g. 2027-03-15T09:00"), Flag("confirm"));
         Add("publish_delivery", "PUBLIC ACTION. Approve and immediately publish one authorised social outbox item. Review list_outbox by id first. Match creative_id, channel and source revision. Set confirm=true. Never replay an uncertain result.", true, async a =>
         {
             Check(a.Bool("confirm"), "Explicit confirmation required.");

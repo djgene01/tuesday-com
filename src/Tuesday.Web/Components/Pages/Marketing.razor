@@ -149,6 +149,8 @@
                             @if (delivery != null)
                             {
                                 <p>Outbox · @delivery.State</p>
+                                @if (delivery.ScheduledAt is { } due)
+                                { <p>@due.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST</p> }
                                 @if (delivery.Result.Length > 0) { <p>@delivery.Result</p> }
                                 <p><a href="/integrations?view=outbox&id=@delivery.Id">@(delivery.State == DeliveryState.Review ? "Review delivery in Tuesday →" : "View delivery details →")</a></p>
                             }
@@ -190,7 +192,9 @@
                                 {
                                     @if (MarketingDesk.DeliveryChannels.Contains(current.Channel))
                                     {
-                                        @if (delivery?.State == DeliveryState.Review && delivery.SourceRevision == current.Revision)
+                                        @if (delivery?.State is DeliveryState.Scheduled or DeliveryState.Paused)
+                                        { <a href="/integrations?view=outbox&id=@delivery.Id">Manage publication time →</a> }
+                                        else if (delivery?.State == DeliveryState.Review && delivery.SourceRevision == current.Revision)
                                         {
                                             <p>Waiting for an admin to confirm publication. Cancel this request before changing the post.</p>
                                         }
@@ -272,7 +276,7 @@
                 </div>
             }
         </div>
-        <p>Planned times in SAST · Open a date to add content. Planned times do not send posts. Use the Tuesday outbox to publish.</p>
+        <p>Planned times in SAST · Open a date to add content. Planned times do not send posts. Use the Tuesday outbox to schedule automatic publication.</p>
     }
     else if (Active is "studio" or "reviews")
     {
