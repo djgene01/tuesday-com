@@ -4,7 +4,31 @@ Apply the IntegrationHub and SiteConnections migrations using the normal deploym
 
 ## Connect one account per channel and tenant
 
-Open **Integrations → Setup guide** at `/integrations/settings` over HTTPS. Choose a task and select a service. For a delivery channel, expand **Where do I get access?** for the required permissions and provider instructions. Enter the sending account and API version where required. Obtain the appropriate credential through your provider and its consent process. For mail, choose either an access token or an OAuth refresh grant. Tuesday does not start browser OAuth or sync inboxes.
+### Sign in with a provider
+
+1. As an admin, open **Integrations → Setup guide** and choose the sending service. If you see **Sign in**, skip to step 3.
+2. Open **Set up the OAuth app**. Follow the provider link, register the exact HTTPS redirect URL shown in Tuesday and grant the displayed scopes. Complete provider review or add approved test users as required. Enter the client ID and secret value in Tuesday, supply any channel-specific fields and select **Save OAuth app**. **App ready** means the fields were saved. The provider will check them at sign-in.
+3. Select **Sign in**, choose the provider account and approve access. Return to the same browser, check the account or select a destination and choose **Use this account**. Cancelling leaves existing credentials in place.
+4. The new account replaces the previous sender for the company. Delivery starts off. Verify the account, select an optional drafting assistant, check **Enable approved deliveries** and **Save settings**. Prepare a draft and inspect it in **Outbox**. Approving a request performs a real delivery.
+
+| Channel | Provider setup and account selection |
+| --- | --- |
+| Gmail | [Google web app](https://developers.google.com/identity/protocols/oauth2/web-server) with Gmail API, consent screen and verified sender email. The app asks for offline access and permission to send. |
+| Outlook | [Microsoft Entra web app](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) that supports the common endpoint, delegated User.Read, Mail.Send and offline_access. Use the signed-in mailbox. |
+| Facebook | [Facebook Login](https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow/) and the [Pages API](https://developers.facebook.com/docs/pages-api/getting-started/). Share a Page with publishing rights and choose it from the list. |
+| Instagram | Use [Instagram API with Facebook Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/get-started) and select the professional profile linked to the shared Facebook Page. |
+| WhatsApp | Use a Meta app with access to an existing Cloud API business account. Enter its business account ID. After Facebook Login choose a [registered phone number](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/phone_numbers/). Set up new numbers in Meta. If your business requires embedded signup or a system-user key, complete that provisioning separately and use manual credentials. |
+| LinkedIn | Enable [OpenID Connect](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) and Share on LinkedIn for a personal feed. For a company Page, enter its numeric organisation ID and use an app with [organisation publishing access](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api). Check the ID and your Page role before approving. |
+
+Each channel has its own registration and redirect URL under `/integrations/oauth/{provider}/callback`. The exact provider names are `Gmail`, `Outlook`, `Facebook`, `Instagram`, `WhatsApp` and `LinkedIn`. A Meta app may have multiple registered URLs. For Facebook Login for Business supply the configuration ID for a user token with the displayed permissions. Use supported API versions for your app.
+
+**Troubleshooting**. For redirect errors, copy the URL from the portal again and verify the public host and HTTPS scheme. For missing assets check the business permissions, account roles and selected assets. For expired access, select **Reconnect**. Gmail and Outlook refresh credentials when delivery is approved. Meta and LinkedIn may need periodic sign-in. Removing an app registration only disables new sign-ins. To remove stored delivery credentials, also disconnect the channel and revoke provider access separately.
+
+**Hosting**. Sign-in state and the review step each last up to ten minutes. Both are tied to the company, admin, browser and settings revisions. Temporary grants live in server memory. On a multi-instance deployment keep requests on the same instance during sign-in. After a restart, start sign-in again. Exclude OAuth callback query strings and outbound provider requests from proxy and diagnostic logs. Preserve the Data Protection key ring.
+
+### Manual setup and drafts
+
+Open **Manual setup or drafts only** and expand **Where do I get access?** for the required permissions. Enter the account and API version where required. For mail, choose an access token or an OAuth refresh grant. Tuesday does not sync inboxes.
 
 **Check fields** validates formats without contacting the provider or saving. With JavaScript enabled, your entries stay in the form. If the page reloads, re-enter any unsaved secrets. **Save settings** applies the change immediately. For draft-only use leave delivery disabled. To rotate credentials, replace the relevant secret fields. Blank secrets retain the saved values for the same account and credential type. A changed account requires new credentials. **Pause connection** keeps credentials. **Disconnect and clear settings** removes the site copy without reactivating a deployment default. Revoke the original token with the provider separately.
 
@@ -38,7 +62,7 @@ Use the prefix `Integrations__Tenants__<tenant-guid>__<channel>__` for each envi
 | Instagram | Professional account ID linked to a Facebook Page | [Instagram publishing with Facebook Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing/) with publishing access and a supported Graph Version |
 | LinkedIn | urn:li:organization:123 or approved person URN | [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) with the appropriate w_organization_social or w_member_social grant and six-digit YYYYMM Version |
 
-Set Version to the version enabled for your application, for example v25.0 for Graph or 202606 for LinkedIn. Confirm provider approval, account privileges and token expiry with your operator. For email, an operator can supply ClientId, ClientSecret and RefreshToken **instead of** Token. Tuesday exchanges that grant for an access token on each approval using the [Google token endpoint](https://developers.google.com/identity/protocols/oauth2/web-server) or [Microsoft common endpoint](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow). Static Token takes precedence. The operator is responsible for credential rotation, including replacement refresh tokens.
+Set Version to the version enabled for your application, for example v25.0 for Graph or 202606 for LinkedIn. Confirm provider approval, account privileges and token expiry with your operator. For email, an operator can supply ClientId, ClientSecret and RefreshToken **instead of** Token. Tuesday exchanges that grant for an access token on each approval using the [Google token endpoint](https://developers.google.com/identity/protocols/oauth2/web-server) or [Microsoft common endpoint](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow). Static Token takes precedence. For manually supplied credentials, the operator handles rotation, including replacement refresh tokens.
 
 ## Website enquiries
 

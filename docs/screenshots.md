@@ -76,7 +76,7 @@ Open **Integrations → Setup guide** to choose a task. For an agent, use the [M
 
 | Delivery channels | Admin connection settings |
 | --- | --- |
-| [![Email, messaging and social channels with setup status](assets/integrations.png)](assets/integrations.png) | [![Channel selector alongside empty Google Workspace credential fields](assets/settings.png)](assets/settings.png) |
+| [![Email, messaging and social channels with setup status](assets/integrations.png)](assets/integrations.png) | [![Google OAuth app setup with permissions and a redirect URL](assets/settings.png)](assets/settings.png) |
 
 ### Personal ChatGPT connection
 

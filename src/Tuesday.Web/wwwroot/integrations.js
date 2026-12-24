@@ -1,5 +1,10 @@
 // Only validate on request. Keep unsaved values in their original inputs, never in storage.
 (() => {
+    // A normal link navigation keeps the portal's form-action policy same-origin.
+    const signIn = document.querySelector(".oauth-box a[data-provider-signin]");
+    if (signIn && signIn.protocol === "https:" && ["accounts.google.com", "login.microsoftonline.com",
+        "www.linkedin.com", "www.facebook.com"].includes(signIn.hostname)) location.replace(signIn.href);
+
     function legacyLink() {
         if (location.pathname === "/account/tokens" && !location.search && location.hash === "#mcp")
             location.replace("/account/tokens?setup=mcp#mcp");
@@ -45,11 +50,12 @@
     function enableCopy() {
         const button = document.querySelector("[data-copy-request]");
         if (!button || !navigator.clipboard) return;
+        const label = button.textContent;
         button.hidden = false;
         button.onclick = async () => {
             try {
                 await navigator.clipboard.writeText(button.previousElementSibling.textContent);
-                button.textContent = "Request copied";
+                button.textContent = label.includes("URL") ? "Redirect URL copied" : "Request copied";
             } catch {
                 button.textContent = "Select the example above to copy it";
             }

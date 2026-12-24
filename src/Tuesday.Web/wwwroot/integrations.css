@@ -110,3 +110,14 @@
 .hub-admin .panel .field-result[data-check-result=error]{background:#fff1ee;color:#922943}
 .setup-guide [hidden]{display:none}
 @media(max-width:940px){.hub-admin .hub-layout aside.panel{display:none}}
+
+.hub-admin .oauth-box{padding:20px;background:linear-gradient(125deg,#f1efff,#f8faff);border:1px solid #dfdaf9;border-radius:16px;margin:16px 0}
+.hub-admin .oauth-box .sectionTop{border:0;padding:0;flex-wrap:wrap;margin-bottom:8px}
+.hub-admin .oauth-box p{margin:8px 0 12px}
+.hub-admin .oauth-box details,.hub-admin .manual-channel{color:#38335c}
+.hub-admin .panel .manual-channel{color:#393458;border:1px solid var(--edge);border-radius:12px;padding:14px 16px}
+.hub-admin .manual-channel[open]>summary{margin-bottom:16px}
+.hub-admin .oauth-box .endpoint{background:white;user-select:all;margin:8px 0}
+.hub-admin .oauth-box form{margin-top:12px}
+.hub-admin .oauth-box input,.hub-admin .oauth-box select{min-width:0;max-width:100%}
+@media(max-width:600px){.hub-admin .oauth-box{padding:14px}.hub-admin .oauth-box ol{padding-left:18px}}

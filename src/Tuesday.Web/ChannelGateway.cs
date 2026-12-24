@@ -1,4 +1,4 @@
-﻿using System.Net.Http.Headers;
+using System.Net.Http.Headers;
 using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
@@ -42,7 +42,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         };
         var configured = valid && (!string.IsNullOrWhiteSpace(s.Token) ||
             (Mail(channel) && new[] { s.RefreshToken, s.ClientId, s.ClientSecret }.All(k => !string.IsNullOrWhiteSpace(k))));
-        return new(channel, valid ? account : "", configured, configured && s.Enabled, s.Expert);
+        return new(channel, valid ? account : "", configured, configured && s.Enabled && !(s.Expires <= DateTimeOffset.UtcNow), s.Expert);
     }
 
     private async Task<string> TokenAsync(Channel channel, ConnectionValues s, CancellationToken ct)
@@ -57,7 +57,13 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         });
         using var response = await http.PostAsync(endpoint, body, ct);
         response.EnsureSuccessStatusCode();
-        return await Field(response, "access_token", ct);
+        using var doc = await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
+        if (doc == null || !doc.RootElement.TryGetProperty("access_token", out var access)
+            || access.GetString() is not { Length: > 0 } token) throw new JsonException();
+        if (store != null && doc.RootElement.TryGetProperty("refresh_token", out var next)
+            && next.GetString() is { Length: > 0 } refresh)
+            await store.RotateAsync(channel, s, refresh, ct);
+        return token;
     }
 
     private static async Task<string> Field(HttpResponseMessage response, string key, CancellationToken ct)
@@ -132,7 +138,8 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                     payload = new { raw = GmailRaw(job) };
                     break;
                 case Channel.Outlook:
-                    endpoint = $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(account)}/sendMail";
+                    endpoint = s.SignedIn ? "https://graph.microsoft.com/v1.0/me/sendMail"
+                        : $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(account)}/sendMail";
                     payload = new { message = new { subject = job.Subject,
                         body = new { contentType = "Text", content = job.Body },
                         toRecipients = new[] { new { emailAddress = new { address = job.Recipient } } } } };

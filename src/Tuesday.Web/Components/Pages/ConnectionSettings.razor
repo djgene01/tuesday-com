@@ -115,6 +115,10 @@
                     }
                     <a href="/agents/hermes">Manage my agents and models →</a>
                 }
+                @if (ChannelOAuth.Supports(provider) && !value.Locked)
+                {
+                    <OAuthPanel Provider="@provider" Account="@value" />
+                }
                 <EditForm Model="form" data-connection-form="true" FormName="connection" method="post" OnSubmit="Update" autocomplete="off">
                     @Stamp
                     @if (provider == "Leads")
@@ -158,39 +162,53 @@
                     }
                     else if (provider != "Hermes")
                     {
-                        <ChannelGuide Provider="@provider" />
-                        <h3 class="setup-step"><b>1</b> Identify the sending account</h3>
-                        <label>@AccountLabel<input type="@(Mail ? "email" : "text")" name="account" placeholder="@Example" required maxlength="254" value="@entry.Account" /></label>
-                        @if (!Mail)
+                        @if (value.SignedIn && !Manual)
                         {
-                            <label>@(provider == "LinkedIn" ? "LinkedIn API month · YYYYMM" : "Graph API version · vNN.0")
-                                <input name="version" value="@entry.Version" required maxlength="6" placeholder="@(provider == "LinkedIn" ? "YYYYMM" : "vNN.0")" /></label>
+                            <input type="hidden" name="account" value="@value.Account" />
+                            <input type="hidden" name="version" value="@value.Version" />
+                            <input type="hidden" name="clientId" value="@value.ClientId" />
+                            <input type="hidden" name="mode" value="@(Mail ? "oauth" : "token")" />
+                            <a href="/integrations/settings?provider=@provider&manual=true">Switch to manual setup →</a>
                         }
-                        <h3 class="setup-step"><b>2</b> Add sending access</h3>
-                        <p>@(value.HasCredential ? "Leave secrets blank to keep the same account and credential type. For a different account or method, enter new credentials." : "For drafts only, leave the access token empty and delivery off.")</p>
-                        <div class="auth-choice">
-                            @if (Mail)
+                        else
+                        {
+                            <details class="manual-channel" open="@(Manual || error != null || value.HasCredential || checkedFields)">
+                            <summary>Manual setup or drafts only</summary>
+                            <ChannelGuide Provider="@provider" />
+                            <h3 class="setup-step"><b>1</b> Identify the sending account</h3>
+                            <label>@AccountLabel<input type="@(Mail ? "email" : "text")" name="account" placeholder="@Example" required maxlength="254" value="@entry.Account" /></label>
+                            @if (!Mail)
                             {
-                                <label>Credential type<select name="mode">
-                                    <option value="token" selected="@(!Refresh)">Access token</option>
-                                    <option value="oauth" selected="@Refresh">OAuth refresh grant</option>
-                                </select></label>
+                                <label>@(provider == "LinkedIn" ? "LinkedIn API month · YYYYMM" : "Graph API version · vNN.0")
+                                    <input name="version" value="@entry.Version" required maxlength="6" placeholder="@(provider == "LinkedIn" ? "YYYYMM" : "vNN.0")" /></label>
                             }
-                            <div class="access-token">
-                                @if (Mail) { <p>Paste only the token from your email provider. Replace it when it expires.</p> }
-                                @Secret("token","Access token")
-                            </div>
-                            @if (Mail)
-                            {
-                                <div class="refresh-grant">
-                                    <p>For ongoing access, use all three values from the same authorised app. Tuesday requests a new access token when you approve a delivery.</p>
-                                    <label>Client ID<input name="clientId" maxlength="512" value="@entry.ClientId" /></label>
-                                    @Secret("clientSecret","Client secret")
-                                    @Secret("refreshToken","Refresh token")
+                            <h3 class="setup-step"><b>2</b> Add sending access</h3>
+                            <p>@(value.HasCredential ? "Leave secrets blank to keep the same account and credential type. For a different account or method, enter new credentials." : "For drafts only, leave the access token empty and delivery off.")</p>
+                            <div class="auth-choice">
+                                @if (Mail)
+                                {
+                                    <label>Credential type<select name="mode">
+                                        <option value="token" selected="@(!Refresh)">Access token</option>
+                                        <option value="oauth" selected="@Refresh">OAuth refresh grant</option>
+                                    </select></label>
+                                }
+                                <div class="access-token">
+                                    @if (Mail) { <p>Paste only the token from your email provider. Replace it when it expires.</p> }
+                                    @Secret("token","Access token")
                                 </div>
-                            }
-                        </div>
-                        <h3 class="setup-step"><b>3</b> Choose how your team works</h3>
+                                @if (Mail)
+                                {
+                                    <div class="refresh-grant">
+                                        <p>For ongoing access, use all three values from the same authorised app. Tuesday requests a new access token when you approve a delivery.</p>
+                                        <label>Client ID<input name="clientId" maxlength="512" value="@entry.ClientId" /></label>
+                                        @Secret("clientSecret","Client secret")
+                                        @Secret("refreshToken","Refresh token")
+                                    </div>
+                                }
+                            </div>
+                            </details>
+                        }
+                        <h3 class="setup-step">Choose how your team works</h3>
                         <label>Hermes drafting assistant<select name="expert">
                             <option value="">Off</option>
                             @foreach (var role in HermesExperts.ConversationRoles)
@@ -277,6 +295,7 @@
             <span><strong>@Title(key)</strong><small>@description</small></span>
             <span aria-hidden="true">→</span>
         </a>;
+    [SupplyParameterFromQuery] public bool Manual { get; set; }
     [SupplyParameterFromQuery] public string? Provider { get; set; }
     [SupplyParameterFromQuery] public string? Saved { get; set; }
     [CascadingParameter] private HttpContext Http { get; set; } = default!;
@@ -296,6 +315,7 @@
     {
         var stored = settings[key];
         if (stored.Locked) return "Locked";
+        if (stored.Expires <= DateTimeOffset.UtcNow) return "Reconnect";
         if (!stored.Enabled) return "Off";
         if (key == "Hermes" && (!Hermes.Ready || (provider == "Hermes" && Hermes.Managed && catalog?.Connected != true && catalog?.CodexConnected != true)))
             return "Setup needed";
@@ -354,6 +374,8 @@
             success = !value.Enabled && value.Account.Length > 0 && Enum.TryParse<Channel>(provider, out _)
                 ? "Settings saved. Your team can prepare drafts. Enable delivery with a sending credential when you’re ready."
                 : "Settings saved. These changes apply to the whole company.";
+        if (HttpMethods.IsGet(Http.Request.Method) && Saved == "linked" && value.SignedIn)
+            success = "Account connected. Choose your drafting assistant below. To send approved deliveries, enable delivery and save settings.";
         if (HttpMethods.IsGet(Http.Request.Method) && Saved == "provider" && catalog?.Connected == true)
             success = "Hermes confirmed the provider key. Existing agents keep their model selections.";
         if (HttpMethods.IsGet(Http.Request.Method) && Saved == "summary" && provider == "Webhook")

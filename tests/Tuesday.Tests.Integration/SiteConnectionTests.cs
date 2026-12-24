@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.WebUtilities;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -138,6 +140,204 @@ public class SiteConnectionTests : IDisposable
         Assert.True(await hook.SendSummaryAsync(1, default));
         tenant.Resolve(company, Guid.NewGuid(), TenantRole.Member);
         Assert.False(await hook.SendSummaryAsync(1, default));
+    }
+
+    [Theory]
+    [InlineData("Gmail", "sales@example.com", "accounts.google.com")]
+    [InlineData("Outlook", "sales@example.com", "login.microsoftonline.com")]
+    [InlineData("LinkedIn", "urn:li:person:xyz", "www.linkedin.com")]
+    [InlineData("Instagram", "2021", "www.facebook.com")]
+    [InlineData("Facebook", "1234", "www.facebook.com")]
+    [InlineData("WhatsApp", "7777", "www.facebook.com")]
+    public async Task BrowserGrantRequiresSameBrowserAndAdminThenReview(string provider, string account, string host)
+    {
+        using var sessions = new OAuthSessions();
+        var options = new ConnectionValues
+        {
+            ClientId = "1234567", ClientSecret = Key, BusinessId = provider == "WhatsApp" ? "998877" : "",
+            Version = provider == "LinkedIn" ? "202606" : ChannelOAuth.Meta(provider) ? "v25.0" : ""
+        };
+        Assert.Null(await store.RegisterAsync(provider, 0, options, default));
+        Assert.NotNull(await store.RegisterAsync(provider, 0, options, default));
+        var app = store.OAuthApp(provider);
+        Assert.Equal(Key, app.ClientSecret);
+        Assert.DoesNotContain(Key, db.IntegrationSettings.Single().ProtectedData);
+        static DefaultHttpContext Request(string? cookie = null)
+        {
+            var ctx = new DefaultHttpContext();
+            ctx.Request.Scheme = "https";
+            ctx.Request.Host = new HostString("portal.example");
+            if (cookie != null) ctx.Request.Headers.Cookie = cookie;
+            return ctx;
+        }
+        var start = Request();
+        var location = new Uri(sessions.Begin(start, tenant, provider, app, 0));
+        Assert.Equal(host, location.Host);
+        Assert.DoesNotContain(Key, location.ToString());
+        var query = QueryHelpers.ParseQuery(location.Query);
+        Assert.Equal($"https://portal.example/integrations/oauth/{provider}/callback", query["redirect_uri"]);
+        if (provider is "Gmail" or "Outlook") Assert.Equal("S256", query["code_challenge_method"]);
+        var cookie = start.Response.Headers.SetCookie.Single()!.Split(';')[0];
+        var callback = Request(cookie);
+        callback.Request.QueryString = new QueryString("?code=sample&state=" + query["state"]);
+        var env = WebApplication.CreateBuilder().Environment;
+        var handler = new SimulatedProvider(provider);
+        using var client = new HttpClient(handler);
+        var oauth = new ChannelOAuth(client);
+        async Task Visit(DefaultHttpContext ctx) =>
+            await OAuthSessions.CallbackAsync(provider, ctx, tenant, store, oauth, sessions, env);
+        var other = Request();
+        other.Request.QueryString = callback.Request.QueryString;
+        await Visit(other);
+        tenant.Resolve(company, Guid.NewGuid(), TenantRole.Admin);
+        await Visit(callback);
+        tenant.Resolve(Guid.NewGuid(), admin, TenantRole.Admin);
+        await Visit(callback);
+        tenant.Resolve(company, admin, TenantRole.Member);
+        await Visit(callback);
+        Assert.Throws<UnauthorizedAccessException>(() => store.OAuthApp(provider));
+        tenant.Resolve(company, admin, TenantRole.Admin);
+        var mismatch = Request(cookie);
+        mismatch.Request.QueryString = new QueryString("?state=wrong&code=sample");
+        await Visit(mismatch);
+        Assert.Equal(0, handler.Calls);
+        await Visit(callback);
+        var calls = handler.Calls;
+        Assert.Equal(ChannelOAuth.Meta(provider) ? 3 : 2, calls);
+        await Visit(callback);
+        Assert.Equal(calls, handler.Calls);
+        Assert.False(store.Read(provider).HasCredential);
+        var review = Request(callback.Response.Headers.SetCookie.Last()!.Split(';')[0]);
+        var pending = sessions.Review(review, tenant, provider);
+        Assert.NotNull(pending);
+        Assert.Null(sessions.Review(review, tenant, provider, "wrong"));
+        var approval = sessions.Review(review, tenant, provider, pending.State);
+        Assert.Null(sessions.Review(review, tenant, provider, pending.State));
+        var grant = Assert.Single(approval!.Choices!).Grant;
+        Assert.Equal(account, grant.Account);
+        Assert.Null(await store.LinkAsync(provider, approval.Revision, grant, default));
+        var linked = store.Read(provider);
+        Assert.True(linked.SignedIn);
+        Assert.False(linked.Enabled);
+        Assert.NotNull(await store.LinkAsync(provider, 0, grant, default));
+        var form = Form(("account", account), ("version", linked.Version), ("clientId", linked.ClientId),
+            ("mode", linked.ClientId.Length > 0 ? "oauth" : "token"), ("enabled", "yes"));
+        Assert.Null(await store.UpdateAsync(provider, 1, form, "save", default));
+        var enabled = store.Read(provider);
+        Assert.True(enabled.SignedIn && enabled.Enabled);
+        if (provider == "Facebook") Assert.Equal("page-token", enabled.Token);
+        if (provider is "Gmail" or "Outlook") Assert.Equal("refresh-fixture", enabled.RefreshToken);
+        if (ChannelOAuth.Meta(provider)) Assert.True(enabled.Expires > DateTimeOffset.UtcNow.AddDays(1));
+        Assert.Null(await store.RemoveAppAsync(provider, 1, default));
+        Assert.Empty(store.OAuthApp(provider).ClientSecret);
+        Assert.True(store.Read(provider).HasCredential);
+    }
+
+    [Theory]
+    [InlineData(Channel.Gmail)]
+    [InlineData(Channel.Outlook)]
+    public async Task SignedInMailboxRotatesGrantOnlyAfterApproval(Channel channel)
+    {
+        var provider = channel.ToString();
+        var grant = new ConnectionValues { Account = "sales@example.com", ClientId = "demo-client",
+            ClientSecret = Key, RefreshToken = "initial-refresh" };
+        Assert.Null(await store.LinkAsync(provider, 0, grant, default));
+        var handler = new MailProvider(channel);
+        using var client = new HttpClient(handler);
+        var desk = new IntegrationDesk(db, tenant, new ChannelGateway(client, config, tenant, store));
+        Assert.Null(await desk.QueueAsync(channel, new DraftInput
+            { Subject = "Test", Body = "Hello", Recipient = "demo@example.com" }, null, null));
+        var job = await desk.Outbox.SingleAsync();
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", true));
+        var values = Form(("mode", "oauth"), ("account", grant.Account), ("clientId", grant.ClientId), ("enabled", "yes"));
+        Assert.Null(await store.UpdateAsync(provider, 1, values, "save", default));
+        Assert.NotNull(await desk.DecideAsync(job.Id, "send", false));
+        Assert.Equal(0, handler.Calls);
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal(DeliveryState.Accepted, job.State);
+        Assert.Equal("replacement-refresh", store.Read(provider).RefreshToken);
+        Assert.DoesNotContain("replacement-refresh", db.IntegrationSettings.Single().ProtectedData);
+    }
+
+    private sealed class MailProvider(Channel channel) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (++Calls == 1)
+            {
+                var body = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                Assert.Equal("initial-refresh", body["refresh_token"]);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = System.Net.Http.Json.JsonContent.Create(new
+                        { access_token = "temporary-access", refresh_token = "replacement-refresh" })
+                };
+            }
+            Assert.Equal("Bearer temporary-access", request.Headers.Authorization!.ToString());
+            Assert.EndsWith(channel == Channel.Gmail ? "/messages/send" : "/me/sendMail", request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        }
+    }
+
+    [Fact]
+    public async Task LinkedInOrganisationUsesCompanyPermissionAndConfiguredPageOnly()
+    {
+        var app = new ConnectionValues { ClientId = "abc", ClientSecret = Key, Version = "202606", BusinessId = "998877" };
+        var url = new Uri(ChannelOAuth.Authorize("LinkedIn", app, "https://example.com", "state", "code"));
+        var scope = QueryHelpers.ParseQuery(url.Query)["scope"].ToString();
+        Assert.Contains("w_organization_social", scope);
+        Assert.DoesNotContain("w_member_social", scope);
+        using var client = new HttpClient(new SimulatedProvider("LinkedIn", true));
+        var choices = await new ChannelOAuth(client).ExchangeAsync("LinkedIn", app, "https://example.com", "code", "", default);
+        Assert.Equal("urn:li:organization:998877", Assert.Single(choices).Grant.Account);
+        app.BusinessId = "https://example.com";
+        Assert.NotNull(ChannelOAuth.Validate("LinkedIn", app));
+    }
+
+    private sealed class SimulatedProvider(string provider, bool organisation = false) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            var url = request.RequestUri!;
+            Assert.Equal("https", url.Scheme);
+            if (ChannelOAuth.Meta(provider) && Calls <= 2)
+            {
+                Assert.Equal("/v25.0/oauth/access_token", url.AbsolutePath);
+                var q = QueryHelpers.ParseQuery(url.Query);
+                Assert.Equal(Key, q["client_secret"]);
+                if (Calls == 2) Assert.Equal("fixture-token", q["fb_exchange_token"]);
+                return Reply(new { access_token = "fixture-token", expires_in = Calls == 1 ? 3600 : 5000000 });
+            }
+            if (Calls == 1)
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.DoesNotContain(Key, url.ToString());
+                var fields = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+                if (provider != "LinkedIn") Assert.True(fields.ContainsKey("code_verifier"));
+                return Reply(new { access_token = "fixture-token", refresh_token = "refresh-fixture",
+                    scope = ChannelOAuth.Scopes(provider, organisation), expires_in = 3600 });
+            }
+            Assert.Equal("Bearer fixture-token", request.Headers.Authorization!.ToString());
+            return provider switch
+            {
+                "Gmail" => Reply(new { email = "sales@example.com", email_verified = true }),
+                "Outlook" => Reply(new { mail = "sales@example.com" }),
+                "LinkedIn" => Reply(new { name = "Example", sub = "xyz" }),
+                "WhatsApp" => Reply(new { data = new[] { new { id = "7777", display_phone_number = "12345" } } }),
+                _ => Reply(new { data = new[] { new { id = "1234", name = "Page", access_token = "page-token",
+                    instagram_business_account = new { id = "2021", username = "demo" } } } })
+            };
+        }
+
+        private static HttpResponseMessage Reply(object data) => new(HttpStatusCode.OK)
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(data)
+        };
     }
 
     private sealed class Route : HttpMessageHandler

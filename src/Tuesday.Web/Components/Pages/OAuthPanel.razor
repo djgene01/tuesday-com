@@ -1,0 +1,221 @@
+@using Tuesday.Application.Tenancy
+@using Tuesday.Domain.Tenancy
+@inject ITenantContext Tenant
+@inject ConnectionStore Store
+@inject OAuthSessions Sessions
+@inject IWebHostEnvironment Environment
+@inject NavigationManager Nav
+
+<div class="oauth-box">
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (destination != null)
+    {
+        <a href="@destination" data-provider-signin rel="noreferrer" class="btn">Continue to @Name →</a>
+    }
+    else if (pending?.Choices is { } choices)
+    {
+        <div class="eyebrow">ACCOUNT REVIEW</div>
+        <h3>Choose the account for @Provider</h3>
+        <p>Saving replaces the current sending account and turns delivery off. Your team can prepare drafts. Enable delivery separately when you’re ready.</p>
+        <EditForm Model="form" FormName="oauth-review" OnSubmit="Decide" method="post">
+            @Stamp
+            <input type="hidden" name="confirmation" value="@pending.State" />
+            <label>Account<select name="choice" required>
+                @for (var i = 0; i < choices.Count; i++) { <option value="@i">@choices[i].Label</option> }
+            </select></label>
+            <footer>
+                <button name="decision" value="cancel">Cancel</button>
+                <button name="decision" value="link" class="primary">Use this account</button>
+            </footer>
+        </EditForm>
+    }
+    else
+    {
+        <div class="sectionTop">
+            <h3>@(Account.SignedIn ? "Signed in via " + Name : "Connect with " + Name)</h3>
+            <span class="status @(ready ? "active" : "")">@(ready ? "App ready" : "App setup needed")</span>
+        </div>
+        @if (Account.SignedIn)
+        {
+            <p><strong>@Account.Account</strong> · @(Account.Enabled && !(Account.Expires <= DateTimeOffset.UtcNow) ? "Delivery enabled" : "Delivery off")</p>
+            @if (Account.Expires is { } date)
+            {
+                <p>@(date <= DateTimeOffset.UtcNow ? "Access expired. Sign in again." : $"Reconnect by {date:dd MMM yyyy}, or sooner if access is revoked.")</p>
+            }
+            else if (ChannelOAuth.Meta(Provider) || Provider == "LinkedIn") { <p>Sign in again if the provider expires or revokes access.</p> }
+        }
+        <p>@Purpose</p>
+        @if (ready)
+        {
+            <EditForm Model="form" FormName="oauth-start" OnSubmit="Begin" method="post">
+                @Stamp
+                <button class="primary" type="submit">@(Account.SignedIn ? "Reconnect" : "Sign in") with @Name →</button>
+            </EditForm>
+        }
+        else
+        {
+            <p>Register the provider app once for your company. If you already have a sending token, use manual setup below.</p>
+        }
+        <details open="@(registrationError || (!ready && !Account.HasCredential))">
+            <summary>@(ready ? "Manage OAuth app" : "Set up the OAuth app")</summary>
+            <ol class="setup-list">
+                <li>Open <a href="@ConsoleUrl" target="_blank" rel="noopener noreferrer">@ConsoleName ↗</a>. @Instructions</li>
+                <li>Register this exact web redirect URL. @if (Provider == "Outlook") { <span>Choose the Web platform.</span> }
+                    <code class="endpoint">@Callback</code>
+                    <button type="button" data-copy-request hidden>Copy redirect URL</button>
+                </li>
+                <li>Allow these permissions and complete any provider review. <code>@ChannelOAuth.Scopes(Provider, app.BusinessId != "")</code></li>
+                <li>Save the app credentials below. Return here to sign in, approve access and confirm your sending account.</li>
+            </ol>
+            <EditForm Model="form" FormName="oauth-register" method="post" autocomplete="off" OnSubmit="Register">
+                @Stamp
+                <label>@(Meta ? "App ID" : "Client ID")<input required name="oauthId" maxlength="512" value="@app.ClientId" /></label>
+                <label>@(Meta ? "App secret" : "Client secret")<input type="password" name="oauthSecret" maxlength="4096" autocomplete="new-password"
+                    required="@(!ready)" placeholder="@(ready ? "Leave blank to keep for the same ID" : "Paste the secret value")" /></label>
+                @if (Meta || Provider == "LinkedIn")
+                {
+                    <label>@(Meta ? "Graph API version" : "LinkedIn API month")<input name="apiVersion" required maxlength="6" placeholder="@(Meta ? "vNN.0" : "YYYYMM")" value="@app.Version" /></label>
+                }
+                @if (Meta)
+                {
+                    <label>Facebook Login for Business configuration ID (optional)<input name="loginConfig" maxlength="30" value="@app.LoginConfig" /></label>
+                    <p>If supplied, your Meta configuration must include the permissions listed above.</p>
+                }
+                @if (Provider == "LinkedIn")
+                {
+                    <label>Organisation ID (optional)<input name="businessId" maxlength="30" value="@app.BusinessId" placeholder="Leave blank for your personal feed" /></label>
+                    <p>Company posts require an approved app with <code>w_organization_social</code> and a member who can publish for that Page.</p>
+                }
+                @if (Provider == "WhatsApp")
+                {
+                    <label>WhatsApp Business account ID<input name="businessId" required maxlength="30" value="@app.BusinessId" /></label>
+                }
+                <footer><button class="primary">Save OAuth app</button></footer>
+            </EditForm>
+            @if (app.Revision > 0 && (ready || app.Locked))
+            {
+                <EditForm Model="form" FormName="oauth-remove" method="post" OnSubmit="Remove">
+                    @Stamp
+                    <label class="hub-toggle"><input type="checkbox" name="remove" value="yes" required />
+                        Remove this sign-in registration. To remove existing delivery credentials, disconnect the channel separately.</label>
+                    <footer><button>Remove OAuth app</button></footer>
+                </EditForm>
+            }
+        </details>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Provider { get; set; } = "";
+    [Parameter, EditorRequired] public ConnectionValues Account { get; set; } = default!;
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object form = new();
+    private ConnectionValues app = new();
+    private bool registrationError;
+    private string? error, destination;
+    private OAuthSessions.Pending? pending;
+    private bool ready => ChannelOAuth.Validate(Provider, app) == null;
+    private string Name => ChannelOAuth.Name(Provider);
+    private bool Meta => ChannelOAuth.Meta(Provider);
+    private string Callback => OAuthSessions.ReturnUrl(Http, Provider);
+    private string Back => "/integrations/settings?provider=" + Provider;
+    private string Purpose => Provider switch
+    {
+        "Gmail" or "Outlook" => "Approve access to identify your mailbox and send approved email. Tuesday won’t read your inbox.",
+        "Facebook" => "Select a Page you manage to publish approved text posts.",
+        "Instagram" => "Choose a professional Instagram account linked to a Facebook Page.",
+        "WhatsApp" => "Choose a registered Cloud API number from your existing WhatsApp Business account. New numbers must be registered in Meta first.",
+        "LinkedIn" when app.BusinessId != "" => $"Publish approved posts for LinkedIn organisation {app.BusinessId}.",
+        _ => "Publish to your LinkedIn profile or specify a company Page in app settings."
+    };
+    private string ConsoleName => Provider switch
+    {
+        "Gmail" => "Google Cloud", "Outlook" => "Microsoft Entra", "LinkedIn" => "LinkedIn Developers", _ => "Meta for Developers"
+    };
+    private string ConsoleUrl => Provider switch
+    {
+        "Gmail" => "https://console.cloud.google.com/auth/clients",
+        "Outlook" => "https://entra.microsoft.com/", "LinkedIn" => "https://www.linkedin.com/developers/apps",
+        _ => "https://developers.facebook.com/apps/"
+    };
+    private string Instructions => Provider switch
+    {
+        "Gmail" => "Enable Gmail API, configure your consent screen and create a Web application OAuth client.",
+        "Outlook" => "Under App registrations, create a multi-tenant app and add delegated Microsoft Graph permissions. Create a secret and copy its value.",
+        "LinkedIn" => "Add Sign In with LinkedIn using OpenID Connect. Enable Share on LinkedIn for personal posts or Community Management for a company Page. Open the Auth tab.",
+        _ => "Use a Meta app with Facebook Login. Add your domain and open the login settings."
+    };
+    private RenderFragment Stamp => @<div hidden>
+        <input type="hidden" name="oauthProvider" value="@Provider" />
+        <input type="hidden" name="oauthRevision" value="@app.Revision" />
+        <input type="hidden" name="accountRevision" value="@Account.Revision" />
+    </div>;
+
+    protected override void OnInitialized()
+    {
+        app = Store.OAuthApp(Provider);
+        var status = Http.Request.Query["oauth"].ToString();
+        if (status == "review") pending = Sessions.Review(Http, Tenant, Provider);
+        if (!HttpMethods.IsGet(Http.Request.Method)) return;
+        error = status switch
+        {
+            "declined" => "Sign-in cancelled or access declined. Your connection hasn’t changed.",
+            "empty" => "No eligible accounts found. Check your account roles and the assets shared with this app.",
+            "changed" => "Settings changed during sign-in. Start again.",
+            "expired" => "Sign-in expired. Start again in this browser.",
+            "review" when pending == null => "This approval is no longer available. Start sign-in again.",
+            "failed" => "Couldn’t verify access. Check the app credentials, redirect URL and permissions, then sign in again.",
+            _ => null
+        };
+    }
+
+    private async Task<IFormCollection?> Posted()
+    {
+        var data = await Http.Request.ReadFormAsync(Http.RequestAborted);
+        if (Tenant.Role != TenantRole.Admin || (!Http.Request.IsHttps && !Environment.IsDevelopment()) ||
+            data["oauthProvider"] != Provider || data["oauthRevision"] != app.Revision.ToString() ||
+            data["accountRevision"] != Account.Revision.ToString())
+        {
+            error = "Use HTTPS and reload to review the latest settings.";
+            return null;
+        }
+        return data;
+    }
+    private async Task Register()
+    {
+        if (await Posted() is not { } data) return;
+        string Field(string key) => data[key].ToString().Trim();
+        var next = new ConnectionValues { ClientId = Field("oauthId"), ClientSecret = Field("oauthSecret"),
+            Version = Field("apiVersion"), BusinessId = Field("businessId"), LoginConfig = Field("loginConfig") };
+        error = await Store.RegisterAsync(Provider, app.Revision, next, Http.RequestAborted);
+        if (error == null) Nav.NavigateTo(Back);
+        else registrationError = true;
+    }
+    private async Task Remove()
+    {
+        if (await Posted() is not { } data || data["remove"] != "yes") return;
+        error = await Store.RemoveAppAsync(Provider, app.Revision, Http.RequestAborted);
+        if (error == null) Nav.NavigateTo(Back);
+    }
+    private async Task Begin()
+    {
+        if (await Posted() == null || !ready || Account.Locked) return;
+        Http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        destination = Sessions.Begin(Http, Tenant, Provider, app, Account.Revision);
+    }
+    private async Task Decide()
+    {
+        if (await Posted() is not { } data) return;
+        var attempt = Sessions.Review(Http, Tenant, Provider, data["confirmation"].ToString());
+        if (data["decision"] == "cancel") { Nav.NavigateTo(Back); return; }
+        if (attempt?.Choices == null || attempt.AppRevision != app.Revision || attempt.Revision != Account.Revision ||
+            data["decision"] != "link" || !int.TryParse(data["choice"], out int index) || index < 0 || index >= attempt.Choices.Count)
+        {
+            pending = null;
+            error = "Approval expired or changed. Sign in again.";
+            return;
+        }
+        error = await Store.LinkAsync(Provider, Account.Revision, attempt.Choices[index].Grant, Http.RequestAborted);
+        if (error == null) Nav.NavigateTo(Back + "&saved=linked");
+    }
+}

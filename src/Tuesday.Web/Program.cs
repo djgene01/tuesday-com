@@ -29,6 +29,13 @@ using OpenIddict.Validation.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddScoped<AcademyService>();
 builder.Services.AddScoped<ConnectionStore>();
+builder.Services.AddSingleton<OAuthSessions>();
+builder.Services.AddHttpClient<ChannelOAuth>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.MaxResponseContentBufferSize = 1024 * 1024;
+}).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient<HermesWebhook>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(12);
@@ -231,7 +238,8 @@ if (!singleHost)
 {
     builder.Services.AddOpenTelemetry()
         .WithTracing(tracing => tracing
-            .AddAspNetCoreInstrumentation()
+            .AddAspNetCoreInstrumentation(o => o.Filter = http =>
+                !http.Request.Path.StartsWithSegments("/integrations/oauth"))
             .AddConsoleExporter());
 }
 
@@ -299,6 +307,7 @@ app.UseAntiforgery();
 app.UseMiddleware<Tuesday.Web.Http.NotFoundStatusMiddleware>();
 
 app.MapStaticAssets();
+app.MapGet("/integrations/oauth/{provider}/callback", OAuthSessions.CallbackAsync).ExcludeFromDescription();
 
 // Liveness answers "is the process up" and must not depend on MySQL or Redis.
 app.MapHealthChecks("/health/live", new HealthCheckOptions

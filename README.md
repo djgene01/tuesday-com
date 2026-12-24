@@ -71,7 +71,7 @@ The [MCP guide](docs/MCP.md) covers all 34 tools, including private agent profil
 
 ## Integrations and automation
 
-Admins can choose from 11 services in [**Integrations → Setup guide**](docs/screenshots.md#connections-and-delivery). Open a service for setup instructions, permission requirements and next steps. Each channel needs its own credentials, provider permissions and delivery setting.
+Admins can choose from 11 services in [**Integrations → Setup guide**](docs/screenshots.md#connections-and-delivery). Open a service for setup instructions, permission requirements and next steps. An admin registers a provider app once per channel, then signs in and confirms the sending account. [OAuth setup](docs/integrations.md#sign-in-with-a-provider) covers Gmail, Outlook, Facebook Pages, Instagram professional accounts, existing WhatsApp Business numbers and LinkedIn profiles or organisations. Manual credentials remain available. Linking an account leaves delivery off until an admin enables it.
 
 | Workflow | How it works |
 | --- | --- |
@@ -154,8 +154,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 80 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **226** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 89 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **235** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 
