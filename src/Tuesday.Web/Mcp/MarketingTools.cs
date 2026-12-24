@@ -123,8 +123,42 @@ public sealed partial class MainAgent
             return new { saved.Id, saved.State, saved.Revision, link = "/marketing?view=edit&id=" + saved.Id };
         }, Revision, Id("id", false), Id("campaign_id", false), S("title", 140), S("copy", 6000), Date("day"), Time,
             Choice("channel", MarketingDesk.Channels), Id("image_id", false));
+        string[] socialChannels = ["Facebook", "LinkedIn", "Instagram"];
+        Add("approve_content", "Approve the exact internal social review. Requires Publish rights. Cannot approve partner reviews. Does not send.", true, async a =>
+        {
+            var channel = Enum.Parse<Channel>(a.Text("channel"));
+            var id = a.Key();
+            var revision = a.Int("revision");
+            var marketing = Get<MarketingDesk>();
+            Check(await marketing.Visible.AnyAsync(x => x.Id == id && x.Revision == revision && x.Channel == channel.ToString()
+                && x.State == CreativeState.Review && x.ReviewerId == null, ct), "Choose an internal review at the current revision.");
+            Check(await Access.AllowedAsync(tokenId, channel, SocialAccess.Publish), "Publishing is paused or not delegated.");
+            db.Add(Tuesday.Domain.Auditing.AuditEntry.Record(company, owner, "mcp.content_approval", "Creative", id.ToString(), tokenId.ToString()));
+            Saved(await marketing.ActAsync(id, revision, "approve", null, "Approved by delegated MCP agent"));
+            var saved = Tracked<Creative>();
+            return new { saved.Id, saved.State, saved.Revision };
+        }, Id(), Revision, Choice("channel", socialChannels, true));
+        Add("publish_delivery", "PUBLIC ACTION. Approve and immediately publish one authorised social outbox item. Review list_outbox by id first. Match creative_id, channel and source revision. Set confirm=true. Never replay an uncertain result.", true, async a =>
+        {
+            Check(a.Bool("confirm"), "Explicit confirmation required.");
+            var channel = Enum.Parse<Channel>(a.Text("channel"));
+            var id = a.Key();
+            var creative = a.Key("creative_id");
+            var revision = a.Int("revision");
+            var desk = Get<IntegrationDesk>();
+            var job = await desk.Outbox.SingleOrDefaultAsync(x => x.Id == id && x.Channel == channel &&
+                x.CreativeId == creative && x.SourceRevision == revision && x.State == DeliveryState.Review, ct);
+            if (job == null) throw new ToolException("Request changed or unavailable. Check list_outbox.");
+            Check(await Access.AllowedAsync(tokenId, channel, SocialAccess.Publish), "Publishing is paused or not delegated.");
+            db.Add(Tuesday.Domain.Auditing.AuditEntry.Record(company, owner, "mcp.delivery_approval", "Delivery", id.ToString(), tokenId.ToString()));
+            Saved(await desk.DecideAsync(id, "send", true));
+            return new { job.Id, job.State, job.Result, link = "/integrations?view=outbox&id=" + id };
+        }, Id(), Id("creative_id"), Revision, Choice("channel", socialChannels, true), new Field("confirm", "boolean", true, 0, "Confirm public delivery"));
         Add("request_review", "Submit a draft for internal review in Marketing. No guest notification or external delivery.", true, async a =>
         {
+            var source = await Get<MarketingDesk>().Visible.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.Key(), ct);
+            if (source != null && Enum.TryParse<Channel>(source.Channel, out var channel) && ChannelGateway.Social(channel))
+                Check(await Access.AllowedAsync(tokenId, channel, SocialAccess.Queue), "Draft only for this channel.");
             Saved(await Get<MarketingDesk>().ActAsync(a.Key(), a.Int("revision"), "submit", null, null));
             var saved = Tracked<Creative>();
             return new { saved.Id, saved.State, saved.Revision, link = "/marketing?view=reviews" };

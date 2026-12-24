@@ -1,0 +1,118 @@
+@page "/integrations/publishing"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Application.Tenancy
+@using Tuesday.Infrastructure.Automations
+@using Tuesday.Infrastructure.Persistence
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ITenantContext Tenant
+@inject ApiTokenService Tokens
+@inject PublishingAccess Access
+@inject TuesdayDbContext Db
+@inject NavigationManager Nav
+
+<PageTitle>Agent publishing · Tuesday</PageTitle>
+<div class="agents connect" data-enhance-nav="false">
+    <header><div><div class="eyebrow">INTEGRATIONS / MCP</div><h1>Agent publishing</h1></div>
+        <div class="actions"><a class="btn" href="/integrations?view=outbox">Outbox</a>
+        <a class="btn" href="/account/tokens?setup=mcp">Manage tokens</a></div>
+    </header>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    @if (Saved == true && HttpMethods.IsGet(Http.Request.Method)) { <p role="status">Publishing settings saved.</p> }
+    <div class="settings">
+        <section class="panel">
+            <h2>Company controls</h2>
+            <p>Agent publishing is <strong>@(paused ? "paused" : "available for delegated channels")</strong>.</p>
+            <p>Pausing blocks new MCP approvals and publications across the company. Work already sending may finish. Admins can still review the outbox.</p>
+            <EditForm Model="form" FormName="pause" method="post" OnSubmit="Toggle">
+                <input type="hidden" name="revision" value="@pauseRevision" />
+                <button class="primary" name="switch" value="@(paused ? "resume" : "pause")">@(paused ? "Resume agent publishing" : "Pause all agent publishing")</button>
+            </EditForm>
+        </section>
+        <section class="panel">
+            <h2>Your management tokens</h2>
+            <p>Give each agent its own token. Every client sharing a token has the same permissions.</p>
+            @foreach (var row in rows)
+            {
+                <a class="lead" href="/integrations/publishing?id=@row.Id">@row.Name · @row.Prefix… @(row.Id == selected?.Id ? "✓" : "")</a>
+            }
+            @if (selected != null)
+            {
+                <h3>@selected.Name</h3>
+                <EditForm Model="form" FormName="access" method="post" OnSubmit="Save">
+                    <input type="hidden" name="revision" value="@revision" />
+                    <input type="hidden" name="token" value="@selected.Id" />
+                    @foreach (var channel in new[] { "Facebook", "LinkedIn", "Instagram" })
+                    {
+                        var level = rights.For(Enum.Parse<Tuesday.Domain.Workspaces.Channel>(channel));
+                        <label>@channel<select name="@channel">
+                            <option value="Draft" selected="@(level == SocialAccess.Draft)">Draft only</option>
+                            <option value="Queue" selected="@(level == SocialAccess.Queue)">Queue for approval</option>
+                            <option value="Publish" selected="@(level == SocialAccess.Publish)">Approve and publish</option>
+                        </select></label>
+                    }
+                    <p>Approve and publish lets this token approve its own internal drafts and send public posts to the connected account without another click. Partner decisions remain separate.</p>
+                    <button class="primary">Save permissions</button>
+                </EditForm>
+            }
+        </section>
+    </div>
+    <section class="panel"><h2>Recent agent activity</h2>
+        @if (activity.Count == 0) { <p>No publishing activity yet.</p> }
+        @foreach (var entry in activity)
+        {
+            <p>@entry.CreatedAt.ToString("dd MMM HH:mm") UTC · @entry.Action · @entry.Detail
+                @if (entry.EntityType == "Delivery") { <a href="/integrations?view=outbox&id=@entry.EntityId">Open delivery →</a> }
+                @if (entry.EntityType == "Creative") { <a href="/marketing?view=edit&id=@entry.EntityId">Open post →</a> }
+            </p>
+        }
+    </section>
+</div>
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public bool? Saved { get; set; }
+    private readonly object form = new();
+    private List<ApiTokenRow> rows = [];
+    private List<Tuesday.Domain.Auditing.AuditEntry> activity = [];
+    private ApiTokenRow? selected;
+    private PublishingRights rights = PublishingRights.Default;
+    private bool paused;
+    private int pauseRevision, revision;
+    private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        (paused, pauseRevision) = await Access.PauseAsync();
+        rows = (await Tokens.ListAsync(Tenant.UserId!.Value)).Where(t => t.IsActive && t.Prefix.StartsWith("tmw_", StringComparison.Ordinal)).ToList();
+        selected = Id == null ? rows.FirstOrDefault() : rows.Find(x => x.Id == Id);
+        if (selected != null) (rights, revision) = await Access.ReadAsync(selected.Id);
+        activity = await Db.AuditEntries.AsNoTracking().Where(x => x.Action == "publishing.policy" ||
+            x.Action == "mcp.content_approval" || x.Action == "mcp.delivery_approval")
+            .OrderByDescending(x => x.CreatedAt).Take(15).ToListAsync();
+    }
+    private Task Toggle() => Apply(true);
+    private Task Save() => Apply(false);
+    private async Task Apply(bool toggle)
+    {
+        var data = await Http.Request.ReadFormAsync();
+        error = "Settings changed or unavailable. Reload to continue.";
+        if (!int.TryParse(data["revision"], out var expected)) return;
+        try
+        {
+            if (toggle)
+            {
+                if (data["switch"] != (paused ? "resume" : "pause") || !await Access.SaveAsync(null, expected, null, !paused)) return;
+            }
+            else
+            {
+                if (selected == null || data["token"] != selected.Id.ToString() ||
+                    !Enum.TryParse<SocialAccess>(data["Facebook"], out var fb) ||
+                    !Enum.TryParse<SocialAccess>(data["LinkedIn"], out var li) ||
+                    !Enum.TryParse<SocialAccess>(data["Instagram"], out var ig) ||
+                    !await Access.SaveAsync(selected.Id, expected, new(fb, li, ig))) return;
+            }
+            Nav.NavigateTo("/integrations/publishing?saved=true" + (selected == null ? "" : "&id=" + selected.Id));
+        }
+        catch (DbUpdateException) { error = "Reload and review the latest permissions."; }
+    }
+}

@@ -40,10 +40,12 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [$"Integrations:Tenants:{company}:LinkedIn:Account"] = "urn:li:person:test",
-                [$"Integrations:Tenants:{company}:LinkedIn:Version"] = "202606"
+                [$"Integrations:Tenants:{company}:LinkedIn:Version"] = "202606",
+                [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
+                [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
             .AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
-            .AddHttpClient().AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
+            .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         http.Request.Headers.Authorization = "Bearer " + token;
@@ -128,6 +130,60 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         var outbox = (await Call("list_outbox", new { })).GetProperty("structuredContent").GetProperty("items");
         Assert.Equal("Review", outbox[0].GetProperty("state").GetString());
         Assert.Equal(3, outbox[0].GetProperty("sourceRevision").GetInt32());
+    }
+
+    private int sends;
+    private sealed class MockPublisher(MainAgentTests tests) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("https://api.linkedin.com/rest/posts", request.RequestUri!.ToString());
+            tests.sends++;
+            var result = new HttpResponseMessage(System.Net.HttpStatusCode.Created);
+            result.Headers.Add("x-restli-id", "urn:li:share:12345");
+            return Task.FromResult(result);
+        }
+    }
+
+    [Fact]
+    public async Task DelegatedPublishingIsBoundToOneTokenChannelAndReviewedRevision()
+    {
+        var main = await Issue(true);
+        var tokenId = (await Tokens.ListAsync(owner)).Single().Id;
+        var other = await Tokens.IssueMcpAsync(company, owner, "Other", true);
+        await using var db = CreateDbContext();
+        var policy = new PublishingAccess(db, tenant);
+        var post = new Creative { TenantId = company, Channel = "LinkedIn", Copy = "Launch", Revision = 2,
+            State = CreativeState.Review };
+        db.Add(post);
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Call(string token, string tool, object args) => (await Rpc(token, "tools/call",
+            new { name = "tuesday_" + tool, arguments = args })).GetProperty("result");
+        var approve = new { id = post.Id, revision = 2, channel = "LinkedIn" };
+        Assert.True((await Call(main, "approve_content", approve)).GetProperty("isError").GetBoolean());
+        Assert.True(await policy.SaveAsync(tokenId, 0, new(SocialAccess.Draft, SocialAccess.Publish, SocialAccess.Queue)));
+        Assert.False(await policy.AllowedAsync(tokenId, Channel.Facebook, SocialAccess.Queue));
+        Assert.False(await policy.AllowedAsync(tokenId, Channel.Instagram, SocialAccess.Publish));
+        Assert.False(await policy.AllowedAsync(tokenId, Channel.Gmail, SocialAccess.Publish));
+        Assert.True((await Call(other, "approve_content", approve)).GetProperty("isError").GetBoolean());
+        var ok = await Call(main, "approve_content", approve);
+        Assert.Equal(3, ok.GetProperty("structuredContent").GetProperty("revision").GetInt32());
+        var queued = await Call(main, "queue_delivery", new { channel = "LinkedIn", creative_id = post.Id, revision = 3 });
+        var id = queued.GetProperty("structuredContent").GetProperty("id").GetGuid();
+        var send = new { id, channel = "LinkedIn", creative_id = post.Id, revision = 3, confirm = true };
+        async Task<bool> Blocked(string token, object args) => (await Call(token, "publish_delivery", args)).GetProperty("isError").GetBoolean();
+        Assert.True(await Blocked(main, send with { confirm = false }));
+        Assert.True(await Blocked(main, send with { revision = 2 }));
+        Assert.True(await Blocked(other, send));
+        Assert.True(await policy.SaveAsync(null, 0, null, true));
+        Assert.True(await Blocked(main, send));
+        Assert.True(await policy.SaveAsync(null, 1, null, false));
+        Assert.Equal(0, sends);
+        Assert.False(await Blocked(main, send));
+        Assert.True(await Blocked(main, send));
+        Assert.Equal(1, sends);
+        Assert.Equal(DeliveryState.Accepted, (await db.Set<Delivery>().SingleAsync()).State);
+        Assert.True(await db.AuditEntries.AnyAsync(a => a.Action == "mcp.delivery_approval" && a.Detail == tokenId.ToString()));
     }
 
     [Fact]

@@ -77,6 +77,9 @@ public sealed partial class MainAgent
             var desk = Get<IntegrationDesk>();
             return new
             {
+                publishing = manage ? (await Access.ReadAsync(tokenId)).Rights : null,
+                publishingPaused = (await Access.PauseAsync()).Paused,
+                publishingSettings = "/integrations/publishing",
                 facebook = gateway.FacebookStatus(),
                 channels = Enum.GetValues<Channel>().Select(gateway.Describe).Select(x => new { x.Channel, x.Configured, x.Enabled, x.Expert }).ToArray(),
                 outbox = await desk.Outbox.GroupBy(x => x.State).Select(g => new { state = g.Key, count = g.Count() }).ToListAsync(ct),
@@ -90,20 +93,25 @@ public sealed partial class MainAgent
             Saved(await gateway.RepairFacebookAsync(a.Int("revision"), ct));
             return gateway.FacebookStatus();
         }, Revision);
-        Add("list_outbox", "Inspect delivery requests and status. Admin approval and reconciliation stay in the portal.", false, async a =>
+        Add("list_outbox", "Inspect delivery requests and status. Pass id for the social destination, copy and media before approving.", false, async a =>
         {
-            var q = Get<IntegrationDesk>().Outbox.AsNoTracking();
+            var id = a.Optional("id");
+            var q = Get<IntegrationDesk>().Outbox.AsNoTracking().Where(x => id == null || x.Id == id);
             if (a.Has("state"))
             {
                 var state = Enum.Parse<DeliveryState>(a.Text("state"));
                 q = q.Where(x => x.State == state);
             }
             return a.Page(await q.OrderByDescending(x => x.Created).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
-                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.Result }).ToListAsync(ct));
-        }, Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
-        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn and Facebook include the approved image. Instagram requires image URL.", true, async a =>
+                .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.Result,
+                    social = id != null && (x.Channel == Channel.Facebook || x.Channel == Channel.LinkedIn || x.Channel == Channel.Instagram)
+                        ? new { x.Account, x.Body, x.Image } : null }).ToListAsync(ct));
+        }, Id("id", false), Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
+        Add("queue_delivery", "Prepare an outbox request for approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn and Facebook include the approved image. Instagram requires image URL.", true, async a =>
         {
             var channel = Enum.Parse<Channel>(a.Text("channel"));
+            if (ChannelGateway.Social(channel))
+                Check(await Access.AllowedAsync(tokenId, channel, SocialAccess.Queue), "Draft only for this channel.");
             var form = new DraftInput
             {
                 Recipient = a.Text("recipient"),

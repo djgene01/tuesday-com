@@ -20,7 +20,7 @@
     </header>
     <nav aria-label="Integrations">
         <a class="@(tab == "channels" ? "current" : "")" href="/integrations">Channels</a>
-        @if (Desk.Admin) { <a class="@(tab == "rules" ? "current" : "")" href="/integrations?view=rules">Automations</a> }
+        @if (Desk.Admin) { <a class="@(tab == "rules" ? "current" : "")" href="/integrations?view=rules">Automations</a><a href="/integrations/publishing">Agent publishing</a> }
         <a class="@(tab == "outbox" ? "current" : "")" href="/integrations?view=outbox">Outbox <b>@pending</b></a>
     </nav>
     @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
@@ -98,7 +98,7 @@
             <section class="panel">
                 @Badge(channel)<h3>@Title(channel)</h3>
                 <p>@(selected.Account == "" ? "Ask your administrator to configure this account first." : selected.Account)</p>
-                <p>Review the full message and destination before sending. An administrator must approve each delivery.</p>
+                <p>Review the full message and destination before sending. Social delivery requires an admin or a delegated agent. Other channels require an admin.</p>
                 @DraftLink(channel)
                 @if (Desk.Admin) { <a class="lead" href="/integrations/settings?provider=@channel">Connection details →</a> }
             </section>

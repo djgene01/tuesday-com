@@ -95,3 +95,7 @@ Send a Content-Length of at most 16 KiB. The endpoint has a separate process-wid
 ## Verification
 
 Run `./scripts/test-portal.ps1` with Docker and .NET 10. IntegrationHubTests uses simulated HTTP responses. Before a production rollout, exercise each enabled provider with a dedicated test mailbox, number or Page and a consenting recipient. Confirm the real destination, permissions and content, then test revocation and expiry. Keep production access disabled until those checks pass.
+
+## Agent publishing
+
+Admins can delegate social approval and delivery under **Integrations → Agent publishing**. See the [permissions and pause controls](MCP.md#delegate-social-publishing). Human approval remains the default.
