@@ -194,10 +194,10 @@
                                         {
                                             <p>Waiting for an admin to confirm publication. Cancel this request before changing the post.</p>
                                         }
-                                        else if (current.Channel == "LinkedIn")
+                                        else if (current.Channel is "LinkedIn" or "Facebook")
                                         {
                                             <p>Queue the saved copy@(current.AssetId == null ? "" : " and approved image") for an admin to review. The post stays offline until the admin confirms delivery in Tuesday.</p>
-                                            <button class="primary" name="action" value="queue">Queue for LinkedIn →</button>
+                                            <button class="primary" name="action" value="queue">Queue for @current.Channel →</button>
                                         }
                                         else
                                         {
@@ -469,7 +469,8 @@
         {
             try
             {
-                error = await Deliveries.QueueAsync(Channel.LinkedIn, new DraftInput { Revision = Decision.Revision }, Id, null);
+                if (current?.Channel is not ("LinkedIn" or "Facebook")) { error = "Reload this post."; return; }
+                error = await Deliveries.QueueAsync(Enum.Parse<Channel>(current.Channel), new DraftInput { Revision = Decision.Revision }, Id, null);
                 if (error == null) Nav.NavigateTo($"/integrations?view=outbox&id={Deliveries.QueuedId}");
             }
             catch (DbUpdateException) { error = "Check the outbox for an existing request."; }

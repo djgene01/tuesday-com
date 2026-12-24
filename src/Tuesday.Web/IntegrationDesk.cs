@@ -59,7 +59,9 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
     {
         if (!Team || !Enum.IsDefined(channel)) return "Access denied.";
         var account = gateway.Describe(channel).Account;
-        if (account == "") return "Configure the sending account first.";
+        if (account == "") return channel == Channel.Facebook
+            ? "No Facebook Page saved. In Tuesday’s Facebook settings, sign in, choose your Page and click Use this account. Then enable approved deliveries."
+            : "Configure the sending account first.";
         string? origin = null;
         if (ChannelGateway.Social(channel))
         {
@@ -67,7 +69,7 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             if (source == null || source.Revision != form.Revision || source.Channel != channel.ToString() || deal != null)
                 return "Choose approved copy for this channel again.";
             form = new DraftInput { Body = source.Copy, Revision = source.Revision,
-                Image = channel == Channel.LinkedIn ? source.AssetId?.ToString() ?? "" : form.Image };
+                Image = channel is Channel.LinkedIn or Channel.Facebook ? source.AssetId?.ToString() ?? "" : form.Image };
             origin = $"creative/{source.Id}/{source.Revision}";
         }
         else if (creative != null) return "Invalid source.";
@@ -97,7 +99,7 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             Channel = channel, Account = account, Body = input.Body,
             Recipient = ChannelGateway.Social(channel) ? "" : input.Recipient,
             Subject = ChannelGateway.Mail(channel) ? input.Subject : "",
-            Image = channel is Channel.Instagram or Channel.LinkedIn ? input.Image : "",
+            Image = channel is Channel.Instagram or Channel.LinkedIn or Channel.Facebook ? input.Image : "",
             CreativeId = creative, DealId = deal, SourceRevision = origin == null ? null : input.Revision
         };
         db.Add(item);
@@ -133,7 +135,7 @@ public sealed class IntegrationDesk(TuesdayDbContext db, ITenantContext tenant, 
             post = await Approved.SingleOrDefaultAsync(c => c.Id == job.CreativeId &&
                 c.Revision == job.SourceRevision && c.Copy == job.Body && c.Channel == job.Channel.ToString());
             if (post == null) return "This creative changed. Cancel and prepare the current approved version.";
-            if (job.Channel == Channel.LinkedIn)
+            if (job.Channel is Channel.LinkedIn or Channel.Facebook)
             {
                 if (job.Image != (post.AssetId?.ToString() ?? ""))
                     return "The approved attachment differs from this request. Cancel and queue the post again.";

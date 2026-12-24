@@ -71,6 +71,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         Assert.Contains(tools, x => x.GetProperty("name").GetString() == "tuesday_list_agents");
         Assert.Contains(tools, x => x.GetProperty("name").GetString() == "tuesday_get_image");
         Assert.DoesNotContain(tools, x => x.GetProperty("name").GetString() == "tuesday_generate_image");
+        Assert.DoesNotContain(tools, x => x.GetProperty("name").GetString() == "tuesday_repair_facebook");
         Assert.All(tools, x => Assert.True(x.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()));
         var blocked = await Rpc(read, "tools/call", new { name = "tuesday_save_company", arguments = new { name = "Blocked" } });
         Assert.Equal(-32602, blocked.GetProperty("error").GetProperty("code").GetInt32());

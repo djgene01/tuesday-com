@@ -6,6 +6,7 @@
 @using Tuesday.Infrastructure.Persistence
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
 @inject ConnectionStore Store
+@inject OAuthSessions Sessions
 @inject ITenantContext Tenant
 @inject TuesdayDbContext Db
 @inject HermesExperts Hermes
@@ -39,7 +40,7 @@
             <h2>Publish approved content</h2>
             <div>
                 @Service("LinkedIn", "Post text and an optional image to a profile or company feed.")
-                @Service("Facebook", "Publish text updates to a Page.")
+                @Service("Facebook", "Publish text and an optional image to a Page.")
                 @Service("Instagram", "Publish a caption with a public JPEG.")
             </div>
             <h2>Connect your website and notifications</h2>
@@ -119,6 +120,8 @@
                 {
                     <OAuthPanel Provider="@provider" Account="@value" />
                 }
+                @if (provider != "Facebook" || Sessions.Review(Http, Tenant, provider) == null)
+                {
                 <EditForm Model="form" data-connection-form="true" FormName="connection" method="post" OnSubmit="Update" autocomplete="off">
                     @Stamp
                     @if (provider == "Leads")
@@ -230,6 +233,12 @@
                     {
                         <p class="notice">@(value.HasCredential ? "A credential is stored. Leave secret fields blank to retain it for the same account." : "No saved credential.") Secrets are never displayed. Use a new secret when switching accounts or credential types.</p>
                     }
+                    @if (provider == "Facebook" && value.SignedIn && !Manual)
+                    {
+                        <label class="hub-toggle"><input type="checkbox" name="delegate" value="yes" checked="@value.AgentMayEnable" />
+                            Allow management MCP agents to verify and enable this Page</label>
+                        <p>Pausing the connection revokes this permission. Each post still needs your approval.</p>
+                    }
                     <label class="hub-toggle"><input type="checkbox" name="enabled" value="yes" checked="@entry.Enabled" />
                         @(provider switch { "Hermes" => "Allow Hermes model runs", "Webhook" => "Allow manual summaries", "Leads" => "Accept website leads", _ => "Enable approved deliveries" })
                     </label>
@@ -243,6 +252,7 @@
                         <button name="action" value="save" class="primary">Save settings</button>
                     </footer>
                 </EditForm>
+                }
             </section>
             @if (provider == "Hermes" && Hermes.CanConnect && catalog != null)
             {

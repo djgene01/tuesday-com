@@ -73,7 +73,7 @@ Admins with a linked ChatGPT subscription can select **Companion image** on an i
 
 Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a configuration for Codex or Hermes. MCP and REST tokens have separate creation forms. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
 
-The [MCP guide](docs/MCP.md) covers all 37 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
+The [MCP guide](docs/MCP.md) covers all 38 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -82,7 +82,7 @@ Admins can choose from 11 services in [**Integrations → Setup guide**](docs/sc
 | Workflow | How it works |
 | --- | --- |
 | Email and WhatsApp | Prepare messages for Google Workspace, Microsoft 365 or WhatsApp Business. Deal follow-up rules can queue email drafts. |
-| Social publishing | Queue approved copy and an optional image for LinkedIn, text for Facebook or a caption and public JPEG for Instagram. An admin confirms publication in **Outbox**. Tuesday records the returned post ID in Marketing. |
+| Social publishing | Queue approved copy and an optional image for LinkedIn or Facebook or a caption and public JPEG for Instagram. An admin confirms publication in **Outbox**. Tuesday records the returned post ID in Marketing. |
 | Incoming leads | Submit an authenticated website enquiry with a stable event ID to avoid duplicate deals on retries. |
 | Hermes webhook | Send an outbox summary to a configured private Hermes gateway. |
 | Board automation | React to cell changes, dates and updates with conditions, status changes, dates, notifications and signed webhooks. |
@@ -160,8 +160,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 105 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **251** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 107 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **253** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

@@ -77,12 +77,19 @@ public sealed partial class MainAgent
             var desk = Get<IntegrationDesk>();
             return new
             {
+                facebook = gateway.FacebookStatus(),
                 channels = Enum.GetValues<Channel>().Select(gateway.Describe).Select(x => new { x.Channel, x.Configured, x.Enabled, x.Expert }).ToArray(),
                 outbox = await desk.Outbox.GroupBy(x => x.State).Select(g => new { state = g.Key, count = g.Count() }).ToListAsync(ct),
                 rules = await desk.Rules.Select(x => new { x.Channel, x.Enabled, x.Revision }).ToListAsync(ct),
                 link = "/integrations/settings"
             };
         });
+        Add("repair_facebook", "Verify and enable only the existing admin-selected Facebook Page with delegated permission. Requires facebook.revision from list_integrations. Cannot sign in, change Page or publish.", true, async a =>
+        {
+            var gateway = Get<ChannelGateway>();
+            Saved(await gateway.RepairFacebookAsync(a.Int("revision"), ct));
+            return gateway.FacebookStatus();
+        }, Revision);
         Add("list_outbox", "Inspect delivery requests and status. Admin approval and reconciliation stay in the portal.", false, async a =>
         {
             var q = Get<IntegrationDesk>().Outbox.AsNoTracking();
@@ -94,7 +101,7 @@ public sealed partial class MainAgent
             return a.Page(await q.OrderByDescending(x => x.Created).ThenBy(x => x.Id).Skip(a.Skip).Take(a.Limit + 1)
                 .Select(x => new { x.Id, x.Channel, x.State, x.Created, x.Subject, x.CreativeId, x.DealId, x.SourceRevision, x.Result }).ToListAsync(ct));
         }, Choice("state", Enum.GetNames<DeliveryState>()), Take, Offset);
-        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn includes the approved image. Instagram requires image URL.", true, async a =>
+        Add("queue_delivery", "Prepare an outbox request for human approval. No send. Email requires recipient, subject and body. Social requires approved creative_id and revision. LinkedIn and Facebook include the approved image. Instagram requires image URL.", true, async a =>
         {
             var channel = Enum.Parse<Channel>(a.Text("channel"));
             var form = new DraftInput

@@ -16,6 +16,8 @@
     {
         <div class="eyebrow">ACCOUNT REVIEW</div>
         <h3>Choose the account for @Provider</h3>
+        @if (Provider == "Facebook")
+        { <p class="notice">One step left. Confirm the Page below within 10 minutes to finish linking it.</p> }
         <p>Saving replaces the current sending account and turns delivery off. Your team can prepare drafts. Enable delivery separately when you’re ready.</p>
         <EditForm Model="form" FormName="oauth-review" OnSubmit="Decide" method="post">
             @Stamp
@@ -23,6 +25,10 @@
             <label>Account<select name="choice" required>
                 @for (var i = 0; i < choices.Count; i++) { <option value="@i">@choices[i].Label</option> }
             </select></label>
+            @if (Provider == "Facebook")
+            {
+                <label><input type="checkbox" name="delegate" value="yes" /> Allow management MCP agents to verify and enable this Page. Publishing still requires admin approval.</label>
+            }
             <footer>
                 <button name="decision" value="cancel">Cancel</button>
                 <button name="decision" value="link" class="primary">Use this account</button>
@@ -44,6 +50,8 @@
             }
             else if (ChannelOAuth.Meta(Provider) || Provider == "LinkedIn") { <p>Sign in again if the provider expires or revokes access.</p> }
         }
+        @if (Provider == "Facebook" && ready && !Account.HasCredential)
+        { <p class="notice">App registered. No Facebook Page has been saved yet.</p> }
         <p>@Purpose</p>
         @if (ready)
         {
@@ -126,7 +134,7 @@
     private string Purpose => Provider switch
     {
         "Gmail" or "Outlook" => "Approve access to identify your mailbox and send approved email. Tuesday won’t read your inbox.",
-        "Facebook" => "Select a Page you manage to publish approved text posts.",
+        "Facebook" => "Sign in, select your Page and click Use this account. Then enable approved deliveries.",
         "Instagram" => "Choose a professional Instagram account linked to a Facebook Page.",
         "WhatsApp" => "Choose a registered Cloud API number from your existing WhatsApp Business account. New numbers must be registered in Meta first.",
         "LinkedIn" when app.BusinessId != "" => $"Publish approved posts for LinkedIn organisation {app.BusinessId}.",
@@ -159,7 +167,7 @@
     {
         app = Store.OAuthApp(Provider);
         var status = Http.Request.Query["oauth"].ToString();
-        if (status == "review") pending = Sessions.Review(Http, Tenant, Provider);
+        if (status == "review" || Provider == "Facebook") pending = Sessions.Review(Http, Tenant, Provider);
         if (!HttpMethods.IsGet(Http.Request.Method)) return;
         error = status switch
         {
@@ -219,7 +227,9 @@
             error = "Approval expired or changed. Sign in again.";
             return;
         }
-        error = await Store.LinkAsync(Provider, Account.Revision, attempt.Choices[index].Grant, Http.RequestAborted);
+        var grant = attempt.Choices[index].Grant;
+        grant.AgentMayEnable = Provider == "Facebook" && data["delegate"] == "yes";
+        error = await Store.LinkAsync(Provider, Account.Revision, grant, Http.RequestAborted);
         if (error == null) Nav.NavigateTo(Back + "&saved=linked");
     }
 }

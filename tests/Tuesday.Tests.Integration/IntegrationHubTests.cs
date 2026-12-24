@@ -340,6 +340,28 @@ public sealed class IntegrationHubTests : IDisposable
         Assert.Single(transport.Requests);
     }
 
+    [Fact]
+    public async Task FacebookPhotoUsesTheApprovedAttachmentAndCaptionOnlyAfterApproval()
+    {
+        var image = new CreativeImage { TenantId = company, Bytes = [255, 216, 255, 217], Mime = "image/jpeg" };
+        var post = new Creative { TenantId = company, Channel = "Facebook", State = CreativeState.Approved,
+            Copy = "Approved caption", AssetId = image.Id, Revision = 7 };
+        db.AddRange(image, post);
+        await db.SaveChangesAsync();
+        Assert.Null(await desk.QueueAsync(Channel.Facebook, new DraftInput { Revision = 7, Image = "ignore" }, post.Id, null));
+        var job = await desk.Outbox.SingleAsync();
+        Assert.Equal(image.Id.ToString(), job.Image);
+        Assert.Empty(transport.Requests);
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        var sent = Assert.Single(transport.Requests);
+        Assert.EndsWith("/1234567/photos", sent.Url.AbsolutePath);
+        Assert.Contains("Approved caption", sent.Body);
+        Assert.DoesNotContain("ignore", sent.Body);
+        Assert.Equal(image.Bytes, transport.Upload);
+        Assert.Contains("1234567_777", job.Result);
+        Assert.Equal(CreativeState.Published, post.State);
+    }
+
     private sealed class Traffic : HttpMessageHandler
     {
         public readonly List<(Uri Url, string Body, string? Auth)> Requests = [];
@@ -353,6 +375,13 @@ public sealed class IntegrationHubTests : IDisposable
             var url = request.RequestUri!;
             Requests.Add((url, request.Content == null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.ToString()));
             if (Timeout) throw new TaskCanceledException();
+            if (url.AbsolutePath.EndsWith("/photos", StringComparison.Ordinal))
+            {
+                var form = Assert.IsType<MultipartFormDataContent>(request.Content);
+                Upload = await form.Last().ReadAsByteArrayAsync(token);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
+                    new { id = "777", post_id = "1234567_777" }) };
+            }
             if (url.Host == "api.linkedin.com") ApiMonths.Add(request.Headers.GetValues("LinkedIn-Version").Single());
             if (url.AbsolutePath == "/rest/images")
             {

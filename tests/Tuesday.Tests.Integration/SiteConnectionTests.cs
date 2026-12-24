@@ -319,6 +319,51 @@ public class SiteConnectionTests : IDisposable
         Assert.NotNull(ChannelOAuth.Validate("LinkedIn", app));
     }
 
+    [Fact]
+    public async Task AgentCanOnlyEnableAnExplicitlyDelegatedVerifiedPage()
+    {
+        using var handler = new PageCheck();
+        using var client = new HttpClient(handler);
+        var gateway = new ChannelGateway(client, config, tenant, store);
+        Assert.Null(await store.RegisterAsync("Facebook", 0, new ConnectionValues
+            { ClientId = "12345", ClientSecret = Key, Version = "v25.0" }, default));
+        var status = JsonSerializer.Serialize(gateway.FacebookStatus());
+        Assert.Contains("ChoosePage", status);
+        Assert.DoesNotContain(Key, status);
+        Assert.NotNull(await gateway.RepairFacebookAsync(0, default));
+        var page = new ConnectionValues { Account = "1234", Token = Key, Version = "v25.0" };
+        Assert.Null(await store.LinkAsync("Facebook", 0, page, default));
+        Assert.NotNull(await gateway.RepairFacebookAsync(1, default));
+        Assert.Null(await store.UpdateAsync("Facebook", 1,
+            Form(("account","1234"), ("version","v25.0"), ("delegate","yes")), "save", default));
+        Assert.NotNull(await gateway.RepairFacebookAsync(1, default));
+        Assert.Equal(0, handler.Calls);
+        Assert.NotNull(await gateway.RepairFacebookAsync(2, default));
+        Assert.False(store.Read("Facebook").Enabled);
+        handler.Id = "1234";
+        Assert.Null(await gateway.RepairFacebookAsync(2, default));
+        Assert.True(store.Read("Facebook").Enabled);
+        Assert.DoesNotContain(Key, JsonSerializer.Serialize(gateway.FacebookStatus()));
+        Assert.Null(await store.UpdateAsync("Facebook", 3, Form(), "pause", default));
+        Assert.NotNull(await gateway.RepairFacebookAsync(4, default));
+        Assert.Equal(2, handler.Calls);
+    }
+
+    private sealed class PageCheck : HttpMessageHandler
+    {
+        public int Calls;
+        public string Id = "9999";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("https://graph.facebook.com/v25.0/me?fields=id,category", request.RequestUri!.ToString());
+            Assert.Equal(Key, request.Headers.Authorization!.Parameter);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content =
+                System.Net.Http.Json.JsonContent.Create(new { id = Id, category = "Business" }) });
+        }
+    }
+
     private sealed class SimulatedProvider(string provider, bool organisation = false) : HttpMessageHandler
     {
         public int Calls { get; private set; }

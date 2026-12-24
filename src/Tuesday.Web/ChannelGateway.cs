@@ -17,6 +17,59 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
     private ConnectionValues Section(Channel channel) => store?.Read(channel.ToString()) ??
         LinkedInApi.ReadSettings(channel.ToString(), config.GetSection($"Integrations:Tenants:{tenant.TenantId}:{channel}").Get<ConnectionValues>() ?? new());
 
+    public object FacebookStatus()
+    {
+        var page = Section(Channel.Facebook);
+        var connection = Describe(Channel.Facebook, page);
+        var appReady = tenant.Role == TenantRole.Admin && store != null &&
+            ChannelOAuth.Validate("Facebook", store.OAuthApp("Facebook")) == null;
+        var state = page.Locked ? "Locked" : page.Expires <= DateTimeOffset.UtcNow ? "Reconnect" :
+            !connection.Configured ? appReady ? "ChoosePage" : "SetupNeeded" :
+            connection.Enabled ? "Enabled" : "DeliveryOff";
+        return new
+        {
+            state, appReady, page.Revision, page.SignedIn, connection.Configured, connection.Enabled,
+            canEnable = state == "DeliveryOff" && page.SignedIn && page.AgentMayEnable,
+            link = "/integrations/settings?provider=Facebook",
+            next = state switch
+            {
+                "ChoosePage" => "Sign in, choose a Facebook Page and click Use this account. App registration alone does not connect a Page.",
+                "Enabled" => "Queue approved content in Tuesday for admin review.",
+                "DeliveryOff" when page.AgentMayEnable => "Use tuesday_repair_facebook with the current revision to verify and enable the selected Page.",
+                "DeliveryOff" => "An admin must enable approved deliveries or delegate activation in Facebook settings.",
+                "Reconnect" => "Reconnect Facebook and confirm the Page in Tuesday.",
+                "Locked" => "Ask the server administrator to restore access to saved credentials.",
+                _ => "Configure Facebook in Tuesday and choose a Page."
+            }
+        };
+    }
+
+    public async Task<string?> RepairFacebookAsync(int revision, CancellationToken ct)
+    {
+        if (store == null || tenant.Role != TenantRole.Admin) return "Administrator access required.";
+        var page = store.Read("Facebook");
+        if (page.Revision != revision) return "Settings changed. Check list_integrations again.";
+        if (!page.SignedIn || !Describe(Channel.Facebook, page).Configured || page.Expires <= DateTimeOffset.UtcNow)
+            return "Sign in to Facebook in Tuesday, select a Page and click Use this account.";
+        if (page.Enabled) return "Delivery is already enabled.";
+        if (!page.AgentMayEnable) return "An admin must delegate activation for this Page in Tuesday.";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://graph.facebook.com/{page.Version}/me?fields=id,category");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", page.Token);
+            using var response = await http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            var me = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (me.GetProperty("id").GetString() != page.Account || !me.TryGetProperty("category", out var category) ||
+                string.IsNullOrWhiteSpace(category.GetString())) return "Facebook did not confirm the saved Page. Reconnect it in Tuesday.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return "Facebook Page verification failed. Check the connection in Tuesday.";
+        }
+        return await store.EnableVerifiedPageAsync(page, ct);
+    }
+
     public static bool Mail(Channel c) => c is Channel.Gmail or Channel.Outlook;
     public static bool Social(Channel c) => c is Channel.Facebook or Channel.LinkedIn or Channel.Instagram;
     public static bool Email(string value) => value.Length <= 254 && !value.Any(c => char.IsControl(c) || c > 127) &&
@@ -123,7 +176,16 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
             {
                 using var req = new HttpRequestMessage(data == null ? HttpMethod.Get : HttpMethod.Post, url);
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (data != null) req.Content = JsonContent.Create(data);
+                if (data is CreativeImage photo)
+                {
+                    var form = new MultipartFormDataContent();
+                    req.Content = form;
+                    form.Add(new StringContent(job.Body), "caption");
+                    var file = new ByteArrayContent(photo.Bytes);
+                    file.Headers.ContentType = new(photo.Mime);
+                    form.Add(file, "source", photo.Mime == "image/png" ? "post.png" : "post.jpg");
+                }
+                else if (data != null) req.Content = JsonContent.Create(data);
                 if (channel == Channel.LinkedIn)
                 {
                     req.Headers.Add("LinkedIn-Version", s.Version);
@@ -153,6 +215,16 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                         type = "text", text = new { body = job.Body, preview_url = false } };
                     break;
                 case Channel.Facebook:
+                    if (job.Image != (image?.Id.ToString() ?? "") ||
+                        image != null && (image.TenantId != job.TenantId || image.Mime is not ("image/png" or "image/jpeg")
+                            || image.Bytes.Length is 0 or > 3145728))
+                        return new(DeliveryState.Rejected, "Facebook attachment unavailable. No post sent.");
+                    if (image != null)
+                    {
+                        endpoint = $"{graph}/{account}/photos";
+                        payload = image;
+                        break;
+                    }
                     endpoint = $"{graph}/{account}/feed";
                     payload = new { message = job.Body };
                     break;
@@ -231,7 +303,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
             }
             if (result.IsSuccessStatusCode && Social(channel))
             {
-                var id = await Field(result, "id", ct);
+                var id = await Field(result, channel == Channel.Facebook && image != null ? "post_id" : "id", ct);
                 if (!Regex.IsMatch(id, @"\A[0-9_]{1,80}\z")) throw new JsonException();
                 return new(DeliveryState.Accepted, $"{channel} created the post. Post ID {id}");
             }

@@ -24,6 +24,7 @@ public sealed class ConnectionValues
     public string Owner { get; set; } = "";
     public string Expert { get; set; } = "";
     public int Revision { get; set; }
+    public bool AgentMayEnable { get; set; }
     public bool SignedIn { get; set; }
     public DateTimeOffset? Expires { get; set; }
     public string BusinessId { get; set; } = "";
@@ -94,6 +95,7 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         {
             value = current;
             value.Enabled = false;
+            value.AgentMayEnable = false;
         }
         else if (provider != "Hermes")
         {
@@ -138,6 +140,15 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         grant.SignedIn = true;
         grant.Expert = current.Expert;
         return Persist(provider, revision, grant, "linked", ct);
+    }
+
+    internal Task<string?> EnableVerifiedPageAsync(ConnectionValues page, CancellationToken ct)
+    {
+        if (tenant.Role != TenantRole.Admin || !page.AgentMayEnable || !page.SignedIn || page.Enabled ||
+            page.Expires <= DateTimeOffset.UtcNow || !ChannelGateway.Describe(Channel.Facebook, page).Configured)
+            throw new InvalidOperationException();
+        page.Enabled = true;
+        return Persist("Facebook", page.Revision, page, "facebook_enabled_by_mcp", ct);
     }
 
     internal async Task RotateAsync(Channel channel, ConnectionValues value, string replacement, CancellationToken ct)
@@ -222,6 +233,7 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         {
             if (value.Enabled && current.Expires <= DateTimeOffset.UtcNow) return "Sign in again before enabling this connection.";
             value.SignedIn = true;
+            value.AgentMayEnable = provider == "Facebook" && field("delegate") == "yes" && (value.Enabled || !current.Enabled);
             value.Expires = current.Expires;
         }
         if (ChannelGateway.Mail(channel) && field("mode") == "oauth")

@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 18 read-only tools or 37 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 18 read-only tools or 38 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ The server advertises 18 read-only tools or 37 tools with management access. Pre
 | Marketing | `list_campaigns`, `list_content` | `save_campaign`, `save_content`, `request_review` |
 | Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
-| Connections | `list_integrations`, `list_outbox` | `queue_delivery` |
+| Connections | `list_integrations`, `list_outbox` | `queue_delivery`, `repair_facebook` |
 
 Use `query` to find a name, then use the returned ID. A detail lookup can include contacts, campaign briefs or full creative copy. List tools generally accept `take` and `offset`. For board rows, pass `nextCursor` back as `cursor`. Monetary amounts are ZAR. Dates use YYYY-MM-DD. Schedules use South African time except the explicit `due_utc` field.
 
@@ -69,6 +69,12 @@ Use `query` to find a name, then use the returned ID. A detail lookup can includ
 2. Keep the returned ID. Poll `tuesday_list_images` with `{"id":"<id>"}` every 10–15 seconds. Check the library after a timeout before making another paid request. Stop on `Failed`.
 3. Once `Ready`, use `tuesday_get_image` with the same ID for the image in `content[0]`. An image-capable agent can use it in a document. The link in `structuredContent` requires the owner’s portal session.
 4. To attach the image, pass the ID as `image_id` to `tuesday_save_content` with the normal draft fields or the existing post ID and current revision. Saving creates a team-visible copy for review. No post is published.
+
+### Check Facebook before queuing
+
+Inspect `facebook` in `tuesday_list_integrations`. For `ChoosePage`, direct the admin to the returned link to confirm a Page with **Use this account**. Registration alone does not save a Page. If `canEnable` is true, a management client may call `tuesday_repair_facebook` with the current `revision`. Tuesday verifies the selected Page identity with Meta before enabling delivery. The tool cannot change destinations, disclose credentials, renew expired consent or publish. Pausing removes delegation.
+
+For an approved Facebook post, call `tuesday_queue_delivery` with `channel` set to `Facebook`, the `creative_id` and current `revision`. The saved image and copy go to outbox review. Only a human admin can confirm publication.
 
 ### Queue a LinkedIn post
 
