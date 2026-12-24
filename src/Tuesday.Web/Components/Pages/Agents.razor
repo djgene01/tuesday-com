@@ -36,6 +36,10 @@
     @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
     @if (current != null)
     {
+        @if (current.Role == ExpertDesk.Director)
+        {
+            <p class="notice"><a href="/agents?role=Marketing%20Director&view=weekly">Load weekly executive report template</a> · Review the mission, schedule and data access before saving. Saving updates your existing director plan and may use model allowance.</p>
+        }
         <EditForm Model="Settings" method="post" FormName="config" OnValidSubmit="Save">
             <input type="hidden" name="Settings.Revision" value="@Settings.Revision" />
             <div class="settings">
@@ -203,7 +207,17 @@
             var plan = plans.SingleOrDefault(x => x.Expert == current.Role);
             paused = plan?.Paused == true;
             if (HttpMethods.IsGet(Http.Request.Method))
+            {
                 Settings = plan == null ? new AgentSettings { Mission = current.Mission } : AgentSettings.From(plan);
+                if (current.Role == ExpertDesk.Director && View == "weekly")
+                {
+                    Settings.Mission = MarketingDirector.Mission;
+                    Settings.Frequency = Frequency.Weekly;
+                    Settings.Day = DayOfWeek.Monday;
+                    Settings.Time = "08:00";
+                    Settings.Campaigns = true;
+                }
+            }
         }
         else
         {

@@ -37,6 +37,72 @@ public sealed class AgentControlTests : IDisposable
     }
 
     [Fact]
+    public async Task DirectorDraftUsesCampaignEvidenceAndCannotReuseAnOccupiedSlot()
+    {
+        var today = SalesBook.Today;
+        var campaign = new Campaign { TenantId = tenant, Name = "Studio", Brief = "Workshop", Start = today, End = today.AddDays(3) };
+        db.Add(campaign);
+        db.Add(new Creative { TenantId = tenant, CampaignId = campaign.Id, Day = today.AddDays(1), Channel = "Facebook" });
+        db.Add(new Delivery { TenantId = tenant, Channel = Channel.Facebook, State = DeliveryState.Paused,
+            ScheduledAt = new DateTimeOffset(today.AddDays(2).ToDateTime(new TimeOnly(0,30)),TimeSpan.FromHours(2)).ToUniversalTime() });
+        await db.SaveChangesAsync();
+        var plan = await MarketingDirector.PlanAsync(db,campaign.Id);
+        var slot = plan!.Ideas.Single(x => x.Channel == "Facebook");
+        Assert.Equal($"{today.AddDays(3):yyyy-MM-dd}T09:00", slot.PublishAt);
+        Assert.Equal("Insufficient data",slot.Finding);
+        var marketing = new MarketingDesk(db,caller);
+        var visuals = new VisualDesk(db,caller,hermes,null!);
+        var result = await MarketingDirector.PrepareAsync(db,marketing,hermes,visuals,campaign.Id,0,"Facebook",slot.PublishAt!,false,default);
+        Assert.Null(result.Error);
+        Assert.Contains("Workshop",Assert.Single(recorder.Calls));
+        var draft = await db.Set<Creative>().SingleAsync(x => x.Id == result.Draft!.Id);
+        Assert.Equal(CreativeState.Draft,draft.State);
+        Assert.Equal("DraftResult",draft.Copy);
+        Assert.Equal(DeliveryState.Paused,(await db.Set<Delivery>().SingleAsync()).State);
+        var repeat = await MarketingDirector.PrepareAsync(db,marketing,hermes,visuals,campaign.Id,0,"Facebook",slot.PublishAt!,false,default);
+        Assert.NotNull(repeat.Error);
+        Assert.Single(recorder.Calls);
+    }
+
+    [Fact]
+    public void DirectorRequiresHistoryForWeekdayAndNeverInfersAnOptimalHour()
+    {
+        var end = SalesBook.Today.AddDays(-1);
+        var days = Enumerable.Range(0,35).Select(n => new CampaignDay { Stream = "Facebook", Source = "Page",
+            Day = end.AddDays(-n), Volume = 200, Responses = n % 7 == 0 ? 60 : 10 }).ToList();
+        var signal = CampaignIntelligence.Compare("Facebook",days,end);
+        var idea = MarketingDirector.Analyse(signal,days,end,end.AddDays(1),end.AddDays(7),[],null);
+        Assert.Equal($"{end.AddDays(7):yyyy-MM-dd}T09:00",idea.PublishAt);
+        Assert.Contains("test hour",idea.Timing);
+        days[0].Source = "Different";
+        idea = MarketingDirector.Analyse(signal,days,end,end.AddDays(1),end.AddDays(7),[],null);
+        Assert.Equal("Insufficient data",idea.Finding);
+        Assert.Contains("First available",idea.Timing);
+    }
+
+    [Fact]
+    public async Task WeeklyDirectorBriefKeepsUnsharedCopyPrivate()
+    {
+        var campaign = new Campaign { TenantId = tenant, Name = "Campaign", Start = SalesBook.Today.AddDays(-21),
+            End = SalesBook.Today.AddDays(14) };
+        db.Add(campaign);
+        db.Add(new Creative { TenantId = tenant, CampaignId = campaign.Id, Copy = "PrivateCaption" });
+        for (int n=1;n<=14;n++)
+            db.Add(new CampaignDay { TenantId = tenant, CampaignId = campaign.Id, Stream = "Facebook", Source = "Page",
+                Day = SalesBook.Today.AddDays(-n), Volume = 200, Responses = n <= 7 ? 5 : 12 });
+        await db.SaveChangesAsync();
+        var input = new AgentSettings { Mission = MarketingDirector.Mission, Frequency = Frequency.Weekly, Campaigns = true };
+        Assert.True(await desk.ConfigureAsync(ExpertDesk.Director,input,true));
+        var turn = await desk.Mine.SingleAsync();
+        await desk.RunDueAsync(turn.Id);
+        var prompt = Assert.Single(recorder.Calls);
+        Assert.Contains("followUpTestsSast",prompt);
+        Assert.Contains("Decline",prompt);
+        Assert.DoesNotContain("PrivateCaption",prompt);
+        Assert.Equal(DraftState.Review,turn.State);
+    }
+
+    [Fact]
     public async Task WeeklyScheduleAdvancesOnceAndSkipsMissedSlots()
     {
         var input = new AgentSettings { Mission = "Report", Frequency = Frequency.Weekly, Time = "00:30" };

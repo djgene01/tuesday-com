@@ -57,3 +57,13 @@ For social reporting, enable the integration, select the optional analytics perm
 The worker checks every minute for feeds due at 05:00 SAST. It fills missing campaign dates inside the last 14 reporting days, ending four days ago. Existing rows remain intact. The same cutoff applies to the whole campaign report. Confirm that the campaign dates cover the intended period. Provider errors are retried at the next daily check. After a configuration change save again to request an earlier check.
 
 Tuesday notifies the connecting admin in the portal on a collection error or a relative decline of at least 20% in volume or response rate. A comparison needs 14 days from a consistent source and at least 100 denominator events per week. Scheduled Hermes experts with campaign context receive guidance to propose a revised headline, call to action and test. No publication, spending or schedule changes are authorised by collection.
+
+## Marketing Director
+
+In **Marketing → Intelligence**, select a campaign and open **Marketing Director** as an administrator. A 20% relative decline in channel volume or response rate gets priority when two comparable weeks meet the [collection thresholds](#daily-collection). Check both denominators in Intelligence before deciding what to test.
+
+Tuesday checks the next seven campaign days from tomorrow or the campaign start, skipping dates with same-channel creative or scheduled and paused deliveries, including those in other campaigns. For weekday ranking it uses up to 56 reporting days from one source. Each eligible weekday needs three observations and 100 denominator events. With at least two qualifying weekdays it prefers the available day with the highest pooled response rate. Otherwise it suggests the first available date. Daily reports cannot establish an optimal hour. The proposed 09:00 SAST is an experiment.
+
+**Draft follow-up** sends the campaign brief and most recent accepted example, when available, to the Social Media Manager in Hermes. Review all claims. The optional Codex image is private until you choose to attach it. Review and schedule the new item through Tuesday's existing approval and outbox controls. Existing posts are unchanged.
+
+**Review Monday report template** previews a Monday 08:00 SAST Marketing Director plan. Check the mission, model, permissions and any existing handoff before saving. Saving changes your current plan and can resume a paused plan. Campaign context is selected. Pipeline context is optional and adds linked sales and open deals. Reports appear under **Experts → Approvals**. No plan is started by opening the page.

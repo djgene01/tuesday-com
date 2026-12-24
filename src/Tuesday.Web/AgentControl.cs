@@ -181,6 +181,19 @@ public sealed partial class ExpertDesk
             var reports = new List<CampaignReport>();
             foreach (var group in campaigns.GroupBy(c => automatic.Any(key => key.StartsWith($"stats:{c.Id:N}:", StringComparison.Ordinal))))
                 reports.AddRange(await CampaignIntelligence.ReportsAsync(db, group.ToArray(), today.AddDays(group.Key ? -4 : -1)));
+            if (plan.Expert == Director && plan.Frequency == Frequency.Weekly)
+            {
+                var opportunities = new List<object>();
+                foreach (var report in reports)
+                {
+                    var campaign = campaigns.Single(c => c.Id == report.Id);
+                    var ideas = await MarketingDirector.IdeasAsync(db, campaign, report);
+                    opportunities.Add(new { report.Name, recommendations = ideas.Where(x =>
+                        x.Finding != "Insufficient data" || x.ExampleId != null)
+                        .Select(x => new { x.Channel, x.Finding, x.Experiment, x.PublishAt, x.Timing }) });
+                }
+                data["followUpTestsSast"] = opportunities;
+            }
             data["weeklyPerformance"] = reports.Select(r => new
             {
                 r.Name, r.Through,

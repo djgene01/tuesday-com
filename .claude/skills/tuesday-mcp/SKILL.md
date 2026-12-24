@@ -24,3 +24,5 @@ Discover the available tools first. Use the server's actual tool names if the cl
 When only four tools are available, use `tuesday_list_boards` to find visible boards and `tuesday_list_items` with the returned board ID. Continue with the next cursor when present. Use `tuesday_create_item` or `tuesday_post_update` for authorised writes. Other operations require the hosted MCP connection.
 
 - For performance reviews read `tuesday_campaign_performance`. Import verified daily campaign totals with `tuesday_record_performance` following docs/MCP.md. Never guess missing days. Compare complete weeks and propose one measurable draft experiment. Keep existing schedules intact unless authorised to change them.
+
+- Use `tuesday_director_plan` for the weekly campaign review. For an authorised follow-up draft call `tuesday_prepare_followup` with the campaign revision and exact proposed slot. Review any image and attach it before requesting approval. Follow the existing social publishing and scheduling controls. Suggested slots alone confer no publication authority.

@@ -273,7 +273,13 @@
         @if (report is { } r)
         {
             <h2>@r.Name</h2>
-            @if (Admin) { <a class="outline" href="/marketing/collection?id=@r.Id">Manage daily collection →</a> }
+            @if (Admin)
+            {
+                <div class="actions">
+                    <a class="primary" href="/marketing/director?id=@r.Id">Marketing Director →</a>
+                    <a class="outline" href="/marketing/collection?id=@r.Id">Manage daily collection →</a>
+                </div>
+            }
             <p>@r.Through.AddDays(-6).ToString("dd MMM") – @r.Through.ToString("dd MMM yyyy") compared with @r.Through.AddDays(-13).ToString("dd MMM") – @r.Through.AddDays(-7).ToString("dd MMM yyyy")</p>
             <div class="metrics">
                 <article><p>Won revenue</p><strong>@Money(r.RevenueZar)</strong><p>Previously @Money(r.PriorRevenueZar)</p></article>

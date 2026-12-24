@@ -8,6 +8,14 @@ public sealed partial class MainAgent
 {
     private void MarketingTools()
     {
+        Add("director_plan", "Get a campaign executive report, channel declines and available follow-up test slots in SAST. Signals are channel-level, not individual post results. Check list_integrations before publication.", false,
+            async a => await MarketingDirector.PlanAsync(db,a.Key("campaign_id")) ?? throw new ToolException("Campaign unavailable."), Id("campaign_id"));
+        Add("prepare_followup", "Uses Hermes to create a new draft from the campaign brief and last accepted example. Pass director_plan campaign revision, channel and publishAt as proposed. Optional image queues a private companion image. Uses model allowance. Never schedules. Inspect copy and attach a Ready image via save_content before review. Use schedule_delivery only under explicit authority.", true, async a =>
+        {
+            var result = await MarketingDirector.PrepareAsync(db,Get<MarketingDesk>(),Hermes,Get<VisualDesk>(),
+                a.Key("campaign_id"),a.Int("revision"),a.Text("channel"),a.Text("proposed"),a.Bool("image"),ct);
+            return result.Draft ?? throw new ToolException(result.Error ?? "Draft unavailable.");
+        }, Id("campaign_id"), Revision, Choice("channel",MarketingDesk.DeliveryChannels,true), S("proposed",16,true), Flag("image"));
         Add("campaign_performance", "Compare two completed 7-day SAST periods ending yesterday, four days ago for automatic feeds, or through a specified day. Returns daily source records, revisions, CRM wins and suggested experiments. Missing rows are unknown.", false, async a =>
         {
             var id = a.Key("campaign_id");

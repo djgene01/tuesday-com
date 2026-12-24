@@ -1,0 +1,120 @@
+@page "/marketing/director"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Tenancy
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject Tuesday.Application.Tenancy.ITenantContext Tenant
+@inject TuesdayDbContext Db
+@inject MarketingDesk Desk
+@inject ExpertDesk Experts
+@inject VisualDesk Visuals
+@inject HermesExperts Hermes
+
+<PageTitle>Marketing Director · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>MARKETING HUB</small><h1>Marketing Director</h1></div>
+        <a class="outline" href="/marketing?view=intelligence&id=@Id">Campaign intelligence</a>
+    </header>
+    @if (plan == null)
+    {
+        <article>Select a campaign in Intelligence as an administrator.</article>
+    }
+    else
+    {
+        var report = plan.Report;
+        <h2>@plan.Name</h2>
+        <p>Seven days through @report.Through.ToString("dd MMM yyyy") compared with the previous seven days. Findings apply to the channel as a whole.</p>
+        @if (plan.Start.Year < 9999 && report.Through < plan.Start && report.Through == SalesBook.Today.AddDays(-4))
+        {
+            <article><b>Waiting for campaign data</b>
+                <p>Automatic reporting allows four days for processing. The first campaign day enters the report on @plan.Start.AddDays(4).ToString("dd MMM yyyy"). Two complete weeks are needed to flag a decline.</p>
+            </article>
+        }
+        <div class="metrics">
+            <article><p>Won revenue</p><strong>@($"R{report.RevenueZar:N0}")</strong><p>Previously @($"R{report.PriorRevenueZar:N0}")</p></article>
+            <article><p>Deals won</p><strong>@report.Wins</strong><p>Previously @report.PriorWins</p></article>
+            <article><p>Social declines ≥20%</p><strong>@plan.Ideas.Count(x => x.Finding.StartsWith("Decline", StringComparison.Ordinal))</strong><p>Volume or response rate</p></article>
+            <article><p>Test slots</p><strong>@plan.Ideas.Count(x => x.PublishAt != null)</strong><p>South African time</p></article>
+        </div>
+        @if (error != null) { <article role="alert">@error</article> }
+        @if (created != null)
+        {
+            <article><h2>Follow-up saved as a draft</h2>
+                <a href="@created.Link">Review copy →</a>
+                @if (created.ImageId != null) { <p><a href="/marketing/images?id=@created.ImageId">Check image generation →</a> Attach the finished image before requesting approval.</p> }
+                @if (created.ImageIssue != null) { <p>@created.ImageIssue</p> }
+                <p>Request review in Creative studio. After approval, queue delivery and confirm the publication time in the outbox.</p>
+            </article>
+        }
+        <h2>Follow-up experiments</h2>
+        <p>Generate a separate draft using the campaign brief and latest accepted example. Each request uses model allowance. A proposed time is a calendar entry only.</p>
+        <div class="split">
+            @foreach (var idea in plan.Ideas)
+            {
+                <article>
+                    <small>@idea.Finding</small>
+                    <h2>@idea.Channel</h2>
+                    <p>@idea.Metric · previous @Rate(idea.PriorRate) → recent @Rate(idea.RecentRate)</p>
+                    <p>@idea.Experiment</p>
+                    @if (idea.ExampleId != null) { <a href="/marketing?view=edit&id=@idea.ExampleId">Last accepted example →</a> }
+                    <div class="line">
+                        <b>@idea.PublishAt?.Replace("T", " · ")</b>
+                        <p>@idea.Timing</p>
+                    </div>
+                    @if (idea.PublishAt != null)
+                    {
+                        <EditForm method="post" Model="model" FormName="@idea.Channel" OnSubmit="Prepare">
+                            <input type="hidden" name="channel" value="@idea.Channel" />
+                            <input type="hidden" name="proposed" value="@idea.PublishAt" />
+                            <input type="hidden" name="revision" value="@plan.Revision" />
+                            <label><input type="checkbox" name="image" value="yes" /> Generate a companion image with Codex</label>
+                            <button class="primary">Draft @idea.Channel follow-up</button>
+                        </EditForm>
+                    }
+                </article>
+            }
+            <article>
+                <small>EXECUTIVE BRIEFING</small>
+                <h2>Weekly marketing report</h2>
+                <p>Review performance across campaigns, supported declines, a sample caption and one measurable experiment. Reports arrive privately in Experts.</p>
+                <p>@schedule</p>
+                <a class="outline" href="/agents?role=Marketing%20Director&view=weekly">Review Monday report template →</a>
+                <p><a href="/agents?view=review">Expert approvals →</a> · <a href="/integrations?view=outbox&upcoming=true">Scheduled posts →</a></p>
+            </article>
+        </div>
+    }
+</div>
+@code {
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private DirectorPlan? plan;
+    private FollowUp? created;
+    private string? error;
+    private string schedule = "";
+    private static string Rate(decimal? value) => value.HasValue ? $"{value:0.##}%" : "—";
+    protected override async Task OnInitializedAsync()
+    {
+        if (Tenant.Role != TenantRole.Admin || Id == null) return;
+        plan = await MarketingDirector.PlanAsync(Db, Id.Value);
+        var current = await Experts.Plans.AsNoTracking().SingleOrDefaultAsync(x => x.Expert == ExpertDesk.Director);
+        schedule = current == null ? "Director plan not configured." : current.Paused ? "Director plan paused." :
+            $"Current director plan · {current.Frequency} · {current.Time:HH:mm} SAST";
+    }
+    private async Task Prepare()
+    {
+        if (plan == null || Tenant.Role != TenantRole.Admin) return;
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"], out var revision)) return;
+        try
+        {
+            (created,error) = await MarketingDirector.PrepareAsync(Db, Desk, Hermes, Visuals, plan.CampaignId,
+                revision, form["channel"].ToString(), form["proposed"].ToString(), form["image"] == "yes", Http.RequestAborted);
+            if (created != null) plan = await MarketingDirector.PlanAsync(Db,plan.CampaignId);
+        }
+        catch (DbUpdateException) { error = "Refresh the calendar before trying again."; }
+    }
+}

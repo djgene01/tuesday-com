@@ -62,6 +62,25 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     }
 
     [Fact]
+    public async Task DirectorMcpRejectsStaleFollowUpBeforeCallingHermes()
+    {
+        var token = await Issue(true);
+        await using var db = CreateDbContext();
+        var campaign = new Campaign { TenantId = company, Name = "Launch", Start = SalesBook.Today, End = SalesBook.Today.AddDays(7) };
+        db.Add(campaign);
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Call(string name, object args) => (await Rpc(token, "tools/call",
+            new { name = "tuesday_" + name, arguments = args })).GetProperty("result");
+        var report = await Call("director_plan",new { campaign_id = campaign.Id });
+        Assert.Equal(3,report.GetProperty("structuredContent").GetProperty("ideas").GetArrayLength());
+        var result = await Call("prepare_followup",new { campaign_id = campaign.Id, revision = 1,
+            channel = "Facebook", proposed = "2020-01-01T09:00" });
+        Assert.True(result.GetProperty("isError").GetBoolean());
+        Assert.Empty(db.Set<Creative>());
+        Assert.Equal(0,sends);
+    }
+
+    [Fact]
     public async Task CampaignPerformanceRequiresRealCampaignAndVersionedCompletedDays()
     {
         var token = await Issue(true);
