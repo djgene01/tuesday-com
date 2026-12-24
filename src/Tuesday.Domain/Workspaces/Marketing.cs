@@ -64,3 +64,22 @@ public sealed class CreativeReview : ITenantOwned
     public CreativeState State { get; init; }
     public string Note { get; init; } = "";
 }
+
+public enum VisualState { Queued, Generating, Ready, Failed }
+
+public sealed class MarketingVisual : ITenantOwned
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+    public Guid TenantId { get; init; }
+    public Guid OwnerId { get; init; }
+    public required string Agent { get; init; }
+    public required string Prompt { get; init; }
+    public required string Shape { get; init; }
+    public required string Quality { get; init; }
+    public Guid? PostId { get; init; }
+    public Guid? TurnId { get; init; }
+    public DateTimeOffset Created { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? Started { get; set; }
+    public VisualState State { get; set; }
+    public string? Error { get; set; }
+}

@@ -18,7 +18,7 @@
 
 Plan a campaign, review copy with a partner, record a customer enquiry and track the deal through to a win. The **Command centre** brings revenue, forecast, campaign returns and pending approvals together for administrators.
 
-The screenshots use fictional accounts and sample figures from an HR for I.T walkthrough. The example company and deals are separate from the standard development seed. [See all 26 screenshots, including mobile views →](docs/screenshots.md)
+The screenshots use fictional accounts and sample figures from an HR for I.T walkthrough. The example company and deals are separate from the standard development seed. [See all 27 screenshots, including mobile views →](docs/screenshots.md)
 
 ## Product tour
 
@@ -63,11 +63,17 @@ Choose **Experts** to configure a Marketing Director, Sales Director, Social Med
 
 [Expert setup and schedules](docs/agents.md) · [ChatGPT sign-in](docs/integrations.md#personal-chatgpt-subscription) · [Private Hermes service](docs/runbooks/hermes-profiles.md) · [Local model setup](docs/phase-3.md)
 
+### Create campaign artwork
+
+Admins with a linked ChatGPT subscription can select **Companion image** on an immediate marketing brief or open **Marketing → Image studio**. Choose a square post, landscape banner or portrait cover. Preview the image privately, attach it to a draft for review or download it for a document. Each request uses the connected account’s allowance. [Image studio guide](docs/marketing-hub.md#image-studio)
+
+[![Image studio with a sample brief for a small business campaign](docs/assets/image-studio.png)](docs/marketing-hub.md#image-studio)
+
 ## Connect your main agent
 
 Open **Integrations → Connect MCP**. An admin can create a read-only or management token and copy the hosted Streamable HTTP URL or a configuration for Codex or Hermes. MCP and REST tokens have separate creation forms. Start with **“Run tuesday_overview and list my agents. What needs attention?”**
 
-The [MCP guide](docs/MCP.md) covers all 34 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
+The [MCP guide](docs/MCP.md) covers all 37 tools, including private agent profiles, schedules, run history, board tasks, CRM, sales and marketing. Delivery requests still need human approval. Existing REST tokens retain their original permissions.
 
 ## Integrations and automation
 
@@ -154,8 +160,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 89 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **235** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 94 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **240** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

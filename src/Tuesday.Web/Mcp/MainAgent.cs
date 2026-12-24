@@ -111,6 +111,13 @@ public sealed partial class MainAgent
                         await agent.db.SaveChangesAsync(http.RequestAborted);
                     }
                     var result = await tool.Invoke(values);
+                    if (result is Tuesday.Domain.Workspaces.CreativeImage image)
+                        return Reply(new
+                        {
+                            content = new[] { new { type = "image", mimeType = image.Mime, data = Convert.ToBase64String(image.Bytes) } },
+                            structuredContent = new { image.Id, image.Mime, link = "/marketing/images?id=" + image.Id },
+                            isError = false
+                        });
                     return Reply(new
                     {
                         content = new[] { new { type = "text", text = JsonSerializer.Serialize(result, Json) } },

@@ -59,6 +59,13 @@ builder.Services.AddHttpClient<ChannelGateway>(c =>
     c.MaxResponseContentBufferSize = 1024 * 1024;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHostedService<Tuesday.Web.DraftWorker>();
+builder.Services.AddScoped<VisualDesk>();
+builder.Services.AddHostedService<VisualWorker>();
+builder.Services.AddHttpClient("codex-images", client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(6);
+    client.MaxResponseContentBufferSize = 5 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
 builder.Services.AddScoped<Tuesday.Infrastructure.Queries.GrowthPortal>();
 builder.Services.AddHttpClient<Tuesday.Web.HermesExperts>(client =>
 {
@@ -869,6 +876,31 @@ app.MapGet("/partners/{partner:guid}/logo", async (Guid partner, HttpContext htt
     var logo = await space.LogoAsync(partner);
     return logo == null ? Results.NotFound() : Results.File(logo.Bytes, logo.Mime);
 }).RequireAuthorization().ExcludeFromDescription();
+
+app.MapGet("/marketing/images/recent", async (HttpContext http, VisualDesk visuals) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    return Results.Ok(await visuals.Mine.AsNoTracking().Where(v => v.State == Tuesday.Domain.Workspaces.VisualState.Ready)
+        .OrderByDescending(v => v.Created).Take(30).Select(v => new { v.Id, v.Shape, v.Prompt })
+        .ToListAsync(http.RequestAborted));
+}).RequireAuthorization("capability:ManageTenant").ExcludeFromDescription();
+
+app.MapGet("/marketing/images/{id:guid}/status", async (Guid id, HttpContext http, VisualDesk visuals) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    var job = await visuals.Mine.AsNoTracking().SingleOrDefaultAsync(v => v.Id == id, http.RequestAborted);
+    return job == null ? Results.NotFound() : Results.Ok(new { state = job.State.ToString() });
+}).RequireAuthorization("capability:ManageTenant").ExcludeFromDescription();
+
+app.MapGet("/marketing/images/{id:guid}", async (Guid id, HttpContext http, VisualDesk visuals) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var image = await visuals.FileAsync(id, http.RequestAborted);
+    if (image == null) return Results.NotFound();
+    var filename = http.Request.Query.ContainsKey("download") ? $"tuesday-{id:N}." + (image.Mime == "image/png" ? "png" : "jpg") : null;
+    return Results.File(image.Bytes, image.Mime, filename);
+}).RequireAuthorization("capability:ManageTenant").ExcludeFromDescription();
 
 app.MapGet("/marketing/assets/{id:guid}", async (Guid id, HttpContext http, Tuesday.Infrastructure.Queries.MarketingDesk desk) =>
 {

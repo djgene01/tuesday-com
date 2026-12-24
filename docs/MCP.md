@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 16 read-only tools or 34 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tool results include structured content and JSON text.
+The server advertises 18 read-only tools or 37 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -57,10 +57,18 @@ The server advertises 16 read-only tools or 34 tools with management access. Pre
 | CRM | `list_companies` | `save_company`, `add_contact`, `log_interaction` |
 | Sales | `list_deals` | `save_deal` |
 | Marketing | `list_campaigns`, `list_content` | `save_campaign`, `save_content`, `request_review` |
+| Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
 | Connections | `list_integrations`, `list_outbox` | `queue_delivery` |
 
 Use `query` to find a name, then use the returned ID. A detail lookup can include contacts, campaign briefs or full creative copy. List tools generally accept `take` and `offset`. For board rows, pass `nextCursor` back as `cursor`. Monetary amounts are ZAR. Dates use YYYY-MM-DD. Schedules use South African time except the explicit `due_utc` field.
+
+### Add an image to a post or document
+
+1. For an authorised request, call `tuesday_generate_image` with `{"agent":"Social strategist","prompt":"A welcoming team in a sunlit studio, no text","shape":"square","quality":"medium"}`. Each request uses the token owner’s linked ChatGPT allowance. Choose `square`, `portrait` or `landscape` and `low`, `medium` or `high`. The agent defaults to Social Media Manager.
+2. Keep the returned ID. Poll `tuesday_list_images` with `{"id":"<id>"}` every 10–15 seconds. Check the library after a timeout before making another paid request. Stop on `Failed`.
+3. Once `Ready`, use `tuesday_get_image` with the same ID for the image in `content[0]`. An image-capable agent can use it in a document. The link in `structuredContent` requires the owner’s portal session.
+4. To attach the image, pass the ID as `image_id` to `tuesday_save_content` with the normal draft fields or the existing post ID and current revision. Saving creates a team-visible copy for review. No post is published.
 
 ### Example agent workflow
 

@@ -1,4 +1,4 @@
-﻿using System.Net.Http.Headers;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -115,6 +115,25 @@ public sealed class HermesExperts(HttpClient client, IConfiguration config, ITen
         request.Content.Headers.ContentType = new("application/json");
         using var response = await client.SendAsync(request, token);
         return response.IsSuccessStatusCode;
+    }
+
+    internal async Task<(string Mime, byte[] Bytes)> RenderAsync(HttpClient images, string prompt, string shape,
+        string quality, CancellationToken token)
+    {
+        if (!Ready || !CanConnect) throw new InvalidOperationException();
+        using var request = Request(HttpMethod.Post, "../images");
+        request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new { prompt, shape, quality }));
+        request.Content.Headers.ContentType = new("application/json");
+        using var response = await images.SendAsync(request, token);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+        var bytes = body.GetProperty("data").GetBytesFromBase64();
+        var mime = body.GetProperty("mime").GetString();
+        if (bytes.Length is < 32 or > 3145728 || !(mime == "image/png" &&
+            bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            mime == "image/jpeg" && bytes.AsSpan().StartsWith(new byte[] { 255, 216, 255 })))
+            throw new JsonException("Invalid image");
+        return (mime, bytes);
     }
 
     public async Task<bool> ConnectAsync(string key, string model, CancellationToken token)

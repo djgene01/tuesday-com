@@ -8,6 +8,8 @@ using Tuesday.Domain.Workspaces;
 using Tuesday.Infrastructure.Automations;
 using Tuesday.Infrastructure.Persistence;
 using Tuesday.Web.Mcp;
+using Tuesday.Web;
+using Microsoft.Extensions.Configuration;
 
 namespace Tuesday.Tests.Integration;
 
@@ -32,7 +34,9 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
     private async Task<JsonElement> Rpc(string token, string method, object args, int expected = 200, string? origin = null)
     {
         tenant.Clear();
-        await using var provider = new ServiceCollection().AddLogging().AddScoped(_ => CreateDbContext()).BuildServiceProvider();
+        await using var provider = new ServiceCollection().AddLogging().AddScoped(_ => CreateDbContext())
+            .AddSingleton<ITenantContext>(tenant).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddHttpClient().AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         http.Request.Headers.Authorization = "Bearer " + token;
@@ -58,11 +62,31 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         var list = await Rpc(read, "tools/list", new { });
         var tools = list.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
         Assert.Contains(tools, x => x.GetProperty("name").GetString() == "tuesday_list_agents");
+        Assert.Contains(tools, x => x.GetProperty("name").GetString() == "tuesday_get_image");
+        Assert.DoesNotContain(tools, x => x.GetProperty("name").GetString() == "tuesday_generate_image");
         Assert.All(tools, x => Assert.True(x.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()));
         var blocked = await Rpc(read, "tools/call", new { name = "tuesday_save_company", arguments = new { name = "Blocked" } });
         Assert.Equal(-32602, blocked.GetProperty("error").GetProperty("code").GetInt32());
         await using var db = CreateDbContext();
         Assert.Empty(db.Set<Company>());
+    }
+
+    [Fact]
+    public async Task ReturnsReadyArtworkAsMcpImageContent()
+    {
+        var token = await Issue(false);
+        await using var db = CreateDbContext();
+        var job = new MarketingVisual { Agent = "Social strategist", OwnerId = owner, TenantId = company,
+            Prompt = "Test", Shape = "square", Quality = "medium", State = VisualState.Ready };
+        db.Add(job);
+        db.Add(new CreativeImage { Id = job.Id, TenantId = company, Mime = "image/png", Bytes = [1, 2, 3] });
+        await db.SaveChangesAsync();
+        var result = (await Rpc(token, "tools/call", new { name = "tuesday_get_image", arguments = new { id = job.Id } }))
+            .GetProperty("result");
+        var image = result.GetProperty("content")[0];
+        Assert.Equal("image", image.GetProperty("type").GetString());
+        Assert.Equal("image/png", image.GetProperty("mimeType").GetString());
+        Assert.Equal("AQID", image.GetProperty("data").GetString());
     }
 
     [Fact]

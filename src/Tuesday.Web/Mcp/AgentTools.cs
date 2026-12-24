@@ -54,7 +54,7 @@ public sealed partial class MainAgent
                 runId = db.ChangeTracker.Entries<ExpertTurn>().SingleOrDefault()?.Entity.Id
             };
         }, planned, Revision, Choice("action", ["run", "pause", "resume"], true));
-        Add("brief_agent", "Queue one private draft for any named agent using the supplied brief and its recent conversation. May consume credits. For configured plan inputs use control_plan. Poll get_run after 30 seconds.", true, async a =>
+        Add("brief_agent", "Queue one private draft for any named agent using the supplied brief and its recent conversation. May consume credits. For configured plan inputs use control_plan. Poll get_run after 30 seconds. Use generate_image separately for artwork.", true, async a =>
         {
             var name = a.Text("agent");
             var due = DateTimeOffset.UtcNow.AddSeconds(2);

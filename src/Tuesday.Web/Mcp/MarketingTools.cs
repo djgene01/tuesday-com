@@ -8,6 +8,27 @@ public sealed partial class MainAgent
 {
     private void MarketingTools()
     {
+        Add("generate_image", "Queue one private Codex image for a post, report or document. Uses linked ChatGPT allowance. Supply the full visual brief. Poll list_images with id. Does not publish.", true, async a =>
+        {
+            var (job, error) = await Get<VisualDesk>().QueueAsync(a.Text("agent", "Social Media Manager"),
+                a.Text("prompt"), a.Text("shape", "square"), a.Text("quality", "medium"), null, null, ct);
+            Saved(error);
+            return new { job!.Id, job.State, link = "/marketing/images?id=" + job.Id };
+        }, S("prompt", 3000, true), S("agent", 60), Choice("shape", VisualDesk.Shapes), Choice("quality", VisualDesk.Qualities));
+        Add("list_images", "List your private Codex jobs and images. Pass id to check progress. Use a Ready id as image_id in save_content or call get_image for document artwork.", false, async a =>
+        {
+            var id = a.Optional("id");
+            return a.Page(await Get<VisualDesk>().Mine.AsNoTracking().Where(v => id == null || v.Id == id)
+                .OrderByDescending(v => v.Created).Skip(a.Skip).Take(a.Limit + 1).Select(v => new
+                {
+                    v.Id, v.Agent, v.Prompt, v.Created, v.Shape, v.Quality, v.State, v.Error
+                }).ToListAsync(ct));
+        }, Id("id", false), Take, Offset);
+        Add("get_image", "Retrieve one Ready private image as MCP image content for review or use in a document.", false, async a =>
+        {
+            var file = await Get<VisualDesk>().FileAsync(a.Key(), ct) ?? throw new ToolException("Image unavailable. Check list_images.");
+            return file;
+        }, Id());
         Add("list_campaigns", "Find marketing campaigns, dates, spend, metrics and revisions. Pass id for the full brief.", false, async a =>
         {
             var term = a.Term;
@@ -72,10 +93,11 @@ public sealed partial class MainAgent
                     x.Time,
                     x.Channel,
                     x.Feedback,
+                    hasImage = x.AssetId != null,
                     copy = id == null ? null : x.Copy
                 }).ToListAsync(ct));
         }, Search, Id("id", false), Id("campaign_id", false), Choice("state", Enum.GetNames<CreativeState>()), Take, Offset);
-        Add("save_content", "Create a marketing draft with campaign_id, title, copy, day and channel. Patch by id and revision. Editing resets approval. Never publishes.", true, async a =>
+        Add("save_content", "Create a marketing draft with campaign_id, title, copy, day and channel. Attach a Ready generated image via image_id. Patch by id and revision. Editing resets approval. Never publishes.", true, async a =>
         {
             var id = a.Optional("id");
             var input = id == null ? new Creative { CampaignId = a.Key("campaign_id"), Time = new TimeOnly(9, 0) } :
@@ -88,11 +110,14 @@ public sealed partial class MainAgent
             input.Day = a.Day("day") ?? input.Day;
             input.Revision = a.Int("revision");
             if (a.Has("time")) input.Time = TimeOnly.ParseExact(a.Text("time"), "HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-            Saved(await Get<MarketingDesk>().SaveAsync(id, input, null, false));
+            byte[]? bytes = null;
+            if (a.Optional("image_id") is Guid visual)
+                bytes = (await Get<VisualDesk>().FileAsync(visual, ct) ?? throw new ToolException("Choose a Ready image from list_images.")).Bytes;
+            Saved(await Get<MarketingDesk>().SaveAsync(id, input, bytes, false));
             var saved = Tracked<Creative>();
             return new { saved.Id, saved.State, saved.Revision, link = "/marketing?view=edit&id=" + saved.Id };
         }, Revision, Id("id", false), Id("campaign_id", false), S("title", 140), S("copy", 6000), Date("day"), Time,
-            Choice("channel", MarketingDesk.Channels));
+            Choice("channel", MarketingDesk.Channels), Id("image_id", false));
         Add("request_review", "Submit a draft for internal review in Marketing. No guest notification or external delivery.", true, async a =>
         {
             Saved(await Get<MarketingDesk>().ActAsync(a.Key(), a.Int("revision"), "submit", null, null));

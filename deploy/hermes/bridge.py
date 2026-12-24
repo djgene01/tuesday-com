@@ -1,5 +1,8 @@
 """Private, single-tenant adapter for the installed NousResearch Hermes Agent."""
+import base64
 import hashlib
+import importlib
+import io
 import hmac
 import json
 import os
@@ -131,6 +134,61 @@ def generate(item, messages):
         SLOTS.release()
 
 
+def image_worker(payload):
+    # Use only the native text-to-image request. No agent tools, URL fetching,
+    # source paths, external cache, provider selection or CLI credential fallback.
+    from PIL import Image
+    plugin = importlib.import_module("plugins.image_gen.openai-codex")
+    credentials = codex.provider()
+    result = plugin._post_image_request(credentials["api_key"], base_url=credentials["base_url"],
+        prompt=payload["prompt"], size=plugin.size_for(payload["shape"]), quality=payload["quality"])
+    data = result["data"][0]["b64_json"]
+    if not isinstance(data, str) or len(data) > 24 * 1024 * 1024:
+        raise ValueError()
+    raw = base64.b64decode(data, validate=True)
+    with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as source:
+        if source.width * source.height > 12000000 or source.width > 4096 or source.height > 4096:
+            raise ValueError()
+        pixels = source.convert("RGB")
+    # Re-encode from pixels to strip metadata and stay within Tuesday's upload limit.
+    pixels.info.clear()
+    out = io.BytesIO()
+    pixels.save(out, "PNG")
+    if out.tell() <= 3145728:
+        return "image/png", out.getvalue()
+    for quality in (94, 85, 72):
+        out = io.BytesIO()
+        pixels.save(out, "JPEG", quality=quality, optimize=True)
+        if out.tell() <= 3145728:
+            return "image/jpeg", out.getvalue()
+    raise ValueError()
+
+
+def render_image(owner, body):
+    if (set(body) != {"prompt", "shape", "quality"} or
+            body["shape"] not in ("square", "portrait", "landscape") or
+            body["quality"] not in ("low", "medium", "high") or
+            not isinstance(body["prompt"], str) or not 1 <= len(body["prompt"].strip()) <= 6000):
+        raise ValueError()
+    models = codex.models(owner)
+    if not models or not SLOTS.acquire(blocking=False):
+        raise RuntimeError("Image provider unavailable")
+    env = None
+    try:
+        env = codex.acquire(owner, models[0])
+        result = subprocess.run([sys.executable, "-I", __file__, "image"], cwd=codex.location(owner),
+            env=env, input=json.dumps(body), text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=330, check=True)
+        for line in reversed(result.stdout.splitlines()):
+            if line.startswith("TUESDAY_IMAGE "):
+                return json.loads(line[14:])
+        raise RuntimeError("Missing image")
+    finally:
+        if env is not None:
+            codex.release(owner)
+        SLOTS.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -152,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {})
         personal = self.headers.get("X-Tuesday-Codex") == "personal"
         nonce = self.headers.get("X-Tuesday-Session", "")
-        if self.path == "/v1/codex" and not personal:
+        if self.path in ("/v1/codex", "/v1/images") and not personal:
             return self.reply(403, {})
         if self.command == "GET":
             if self.path == "/v1/codex":
@@ -171,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length))
         if self.path == "/v1/codex":
             return self.reply(200, codex.manage(owner, nonce, body["action"]))
+        if self.path == "/v1/images":
+            return self.reply(200, render_image(owner, body))
         if self.path == "/v1/provider":
             import httpx
             key = body["key"].strip()
@@ -220,6 +280,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if sys.argv[1:] == ["login"]:
         codex.login()
+    elif sys.argv[1:] == ["image"]:
+        mime, raw = image_worker(json.load(sys.stdin))
+        print("TUESDAY_IMAGE " + json.dumps(dict(mime=mime, data=base64.b64encode(raw).decode("ascii"))))
     elif sys.argv[1:] == ["worker"]:
         run_worker()
     else:

@@ -24,3 +24,11 @@ The model list is captured at sign-in using the account catalogue with a fallbac
 2. Create an isolated test profile with the instruction “Answer in plain English” and select a listed model. Change the model and confirm that reopening the profile after restarting the service shows the new choice. A different user must have a separate list.
 3. Run `offline_test.py` with the service's interpreter, home, environment and read-only binds, setting `HERMES_HOME` to that test profile and using a private network namespace. The test runs the real Hermes agent against a local streaming fixture and checks the model, role instructions and empty tool surface. Use a disposable profile because the engine may write session files.
 4. After billing is enabled, use a synthetic brief to check the chosen model, review queue and approval path. Verify that the resulting draft contains no unintended context before using company information.
+
+## Codex image generation
+
+Install the matching `bridge.py` alongside `tuesday_codex.py`. The managed environment needs Pillow and the Hermes `plugins.image_gen.openai-codex` provider. Run `image_test.py` in the isolated test environment described above whenever upgrading Hermes. It checks the installed plugin’s size mapping and request signature with an offline response fixture. No live account is required for the test.
+
+The private loopback adapter accepts authenticated personal requests at `POST /v1/images`. It uses the owner’s isolated Codex grant and the native text-to-image provider, with no file, URL, arbitrary tool or provider inputs. Image and text requests share the per-owner subscription lock. The bridge re-encodes the pixels to strip metadata and limits the returned image to 3 MB.
+
+Apply the additive `MarketingVisuals` migration on PostgreSQL. Single-host SQLite adds the table at startup. Include the database in storage monitoring and backups. It contains private prompts, generated images and separate copies attached to marketing drafts. The worker rechecks membership and provider availability and marks interrupted jobs failed after ten minutes without replaying them.

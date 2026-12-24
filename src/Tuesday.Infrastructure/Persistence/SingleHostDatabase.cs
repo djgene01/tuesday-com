@@ -1,4 +1,4 @@
-﻿using System.Data.Common;
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,6 +37,15 @@ public sealed class SingleHostDatabase(string connectionString) : IDbConnectionF
                 Completed INTEGER NOT NULL, Seconds INTEGER NOT NULL,
                 PRIMARY KEY (TenantId, UserId, Lesson)
             );
+            CREATE TABLE IF NOT EXISTS marketing_visuals (
+                Id TEXT NOT NULL PRIMARY KEY, TenantId TEXT NOT NULL, OwnerId TEXT NOT NULL,
+                Agent TEXT NOT NULL, Prompt TEXT NOT NULL, Shape TEXT NOT NULL, Quality TEXT NOT NULL,
+                PostId TEXT NULL, TurnId TEXT NULL, Created INTEGER NOT NULL, Started INTEGER NULL,
+                State INTEGER NOT NULL, Error TEXT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_marketing_visuals_TenantId_OwnerId_Created
+                ON marketing_visuals (TenantId, OwnerId, Created);
+            CREATE INDEX IF NOT EXISTS IX_marketing_visuals_State_Created ON marketing_visuals (State, Created);
             CREATE TABLE IF NOT EXISTS integration_settings (
                 TenantId TEXT NOT NULL, Provider TEXT NOT NULL, ProtectedData TEXT NOT NULL,
                 Revision INTEGER NOT NULL, Updated TEXT NOT NULL, PRIMARY KEY (TenantId, Provider)

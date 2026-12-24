@@ -10,3 +10,15 @@ Open /marketing as a member or admin. The MarketingHub migration adds campaigns,
 6. Executive overview shows lifetime campaign spend, leads, spend per lead and clicks divided by impressions. It also shows the company's open and weighted pipeline and monthly wins. Revenue is not attributed to individual campaigns.
 
 Run scripts/test-portal.ps1 for automated tests. Before use with customers, verify your partner identities, test withdrawal with separate signed-in accounts and configure your own Hermes service as described in phase-3.md.
+
+## Image studio
+
+An admin needs managed Hermes with model runs enabled and their own [linked ChatGPT account](integrations.md#personal-chatgpt-subscription). Image generation uses Codex regardless of the text model. Access and limits depend on the account.
+
+1. Open **Experts** and choose a marketing expert such as Social strategist. Write a brief and choose **Companion image** to get a medium-quality image with an immediate draft. Leave **Text only** selected for scheduled work. From a saved marketing draft, choose **Create an image from this draft** to edit the visual brief first.
+2. For a standalone visual, open **Marketing → Image studio**. Choose the agent, describe the scene, audience, colours and any space needed for a headline. Try “An owner welcoming a new colleague to a sunlit South African studio. Warm editorial photograph, violet accents, space on the left for a heading. No lettering.”
+3. Request a square social graphic, landscape slide or portrait cover. Try low quality for a concept and high for final artwork. Actual dimensions and quality can vary. Check the brief before generating. OpenAI receives the visual brief and art direction, including saved instructions for a custom agent. Companion images also use your original request and resulting copy. Omit confidential details.
+4. **Generate one image** starts a background job. You can leave and return to your library. If it fails, check your connection and usage before trying again. Tuesday does not automatically retry an interrupted generation.
+5. Check any lettering, facts, brand details and people in the preview. **Download image** gives you a PNG or JPEG up to 3 MB for a report, proposal or slide. For marketing, use the post link, review the copy and save. If your editor is already open, choose **Refresh images** and select the result without leaving the draft.
+
+Your library is private to you and your authorised MCP clients. Saving a post copies the image to the team draft and resets approval. Partners only see the copy through assigned reviews. No generation publishes a post.

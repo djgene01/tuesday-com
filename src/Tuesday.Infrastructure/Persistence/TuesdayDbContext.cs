@@ -441,6 +441,13 @@ public sealed class TuesdayDbContext(
             entity.Property(c => c.Spend).HasPrecision(18, 2);
             entity.Property(c => c.Revision).IsConcurrencyToken();
         });
+        builder.Entity<MarketingVisual>(entity =>
+        {
+            entity.ToTable("marketing_visuals");
+            entity.HasIndex(x => new { x.TenantId, x.OwnerId, x.Created });
+            entity.HasIndex(x => new { x.State, x.Created });
+            entity.Property(x => x.State).IsConcurrencyToken();
+        });
         builder.Entity<Creative>(entity =>
         {
             entity.HasOne<Campaign>().WithMany().HasForeignKey(c => c.CampaignId);

@@ -1,4 +1,4 @@
-﻿@page "/experts"
+@page "/experts"
 @using Microsoft.EntityFrameworkCore
 @using Tuesday.Domain.Workspaces
 @using Tuesday.Application.Tenancy
@@ -6,6 +6,7 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:EditBoard")]
 @inject Tuesday.Infrastructure.Persistence.TuesdayDbContext Db
 @inject ExpertDesk Desk
+@inject VisualDesk Images
 @inject HermesExperts Hermes
 @inject WorkspaceQueries Boards
 @inject ITenantContext Tenant
@@ -66,6 +67,10 @@
                     {
                         @if (selected.State == DraftState.Review && selected.Expert is not ("Sales Director" or "Executive Assistant"))
                         {
+                            @if (Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin)
+                            {
+                                <a class="back" href="/marketing/images?turn=@selected.Id">✦ Create an image from this draft →</a>
+                            }
                             <a href="/marketing?view=edit&draft=@selected.Id">Use saved response in Creative studio →</a>
                         }
                         @if (selected.State == DraftState.Review && (HermesExperts.ConversationRoles.Contains(selected.Expert) || selected.Expert == "Sales Director"))
@@ -110,6 +115,10 @@
             {
                 <article>
                     <h2>@Current</h2>
+                    @if (CanIllustrate)
+                    {
+                        <a href="@("/marketing/images?agent=" + Uri.EscapeDataString(Current))">✦ Generate an image for a post or document →</a>
+                    }
                     <p>Only you can open this conversation. Hermes receives your brief, guidance and up to four recent drafts in this thread, excluding dismissed drafts.</p>
                     <EditForm Model="Prompt" FormName="prompt" OnValidSubmit="Send" method="post">
                         <label>Message<InputTextArea rows="4" @bind-Value="Prompt.Brief" maxlength="2000" required placeholder="Ask a question or refine your previous draft…" /></label>
@@ -117,6 +126,16 @@
                             <label>Audience, product facts and voice<InputTextArea rows="4" maxlength="3000" @bind-Value="Prompt.Guidance" /></label>
                             <p>Saved with each request and reused for this expert.</p>
                         </details>
+                        @if (CanIllustrate && codexConnected)
+                        {
+                            <label>Companion image<InputSelect @bind-Value="Prompt.Art">
+                                <option value="">Text only</option>
+                                <option value="square">Square · Social post</option>
+                                <option value="landscape">Landscape · Slide or banner</option>
+                                <option value="portrait">Portrait · Document cover</option>
+                            </InputSelect></label>
+                            <p>For immediate runs only. Sends your message, generated draft and agent direction to OpenAI for one medium-quality image using your ChatGPT allowance.</p>
+                        }
                         <label>Run once at (UTC) · leave blank for now<input type="datetime-local" name="Prompt.When" value="@Prompt.When" /></label>
                         @if (!Hermes.Ready) { <p>Connect a model provider in Hermes settings to start drafting.</p> }
                         <button type="submit" disabled="@(!Hermes.Ready)">✦ Submit brief</button>
@@ -151,6 +170,8 @@
     private string Url => Link(Current);
     private List<ExpertTurn> turns = [];
     private ExpertTurn? selected;
+    private bool codexConnected;
+    private bool CanIllustrate => Hermes.CanConnect && (VisualDesk.Directions.ContainsKey(Current) || profiles.ContainsKey(Current));
     private bool agentReview => selected?.PlanId != null;
     private IEnumerable<BoardCard> destinations = [];
     private string? error;
@@ -158,7 +179,10 @@
     protected override async Task OnInitializedAsync()
     {
         if (await Hermes.CatalogAsync(Http.RequestAborted) is { } catalog)
+        {
             profiles = catalog.Agents.ToDictionary(x => x.Name);
+            codexConnected = catalog.CodexConnected;
+        }
         var query = Desk.Mine.Where(t => t.Expert == Current);
         if (Turn == null)
         {
@@ -213,8 +237,22 @@
             { error = "Choose a valid time in UTC."; return; }
             due = parsed;
         }
-        if (await Desk.SubmitAsync(Current, Prompt.Brief, Prompt.Guidance ?? "", due)) Nav.NavigateTo(Url);
-        else error = "Check your brief, future run time and Hermes configuration.";
+        var art = Prompt.Art;
+        if (!string.IsNullOrEmpty(art) && (due != null || !CanIllustrate || !codexConnected || !VisualDesk.Shapes.Contains(art)))
+        { error = "Choose an immediate run and connect ChatGPT, or select Text only."; return; }
+        if (!await Desk.SubmitAsync(Current, Prompt.Brief, Prompt.Guidance ?? "", due))
+        { error = "Check your brief, future run time and Hermes configuration."; return; }
+        if (!string.IsNullOrEmpty(art) && Db.ChangeTracker.Entries<ExpertTurn>().Single().Entity is
+            { State: DraftState.Review, Answer: { } answer } turn)
+        {
+            var prompt = $"Illustrate the draft. Follow the visual details in the brief. Brief: {turn.Brief}\nDraft: {answer}";
+            var result = await Images.QueueAsync(Current, prompt[..Math.Min(prompt.Length, 3000)], art,
+                "medium", null, turn.Id, Http.RequestAborted);
+            if (result.Job == null) { error = "Your text draft was saved. " + result.Error; return; }
+            Nav.NavigateTo("/marketing/images?id=" + result.Job.Id);
+            return;
+        }
+        Nav.NavigateTo(Url);
     }
 
     private async Task Decide()
@@ -234,6 +272,7 @@
     {
         public string Brief { get; set; } = "";
         public string Guidance { get; set; } = "";
+        public string? Art { get; set; }
         public string? When { get; set; }
     }
     public sealed class Review

@@ -1,0 +1,171 @@
+@page "/marketing/images"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject VisualDesk Images
+@inject MarketingDesk Marketing
+@inject ExpertDesk Experts
+@inject HermesExperts Hermes
+@inject NavigationManager Nav
+
+<PageTitle>Image studio · Tuesday</PageTitle>
+<div class="hub images" data-enhance-nav="false">
+    <header>
+        <div><small>MARKETING / PRIVATE</small><h1>Image studio</h1></div>
+        <div class="actions"><a href="/marketing?view=studio" class="outline">Creative studio →</a>
+            <a href="/marketing/images" class="primary">＋ New brief</a></div>
+    </header>
+    @if (error != null) { <Alert Kind="AlertKind.Error">@error</Alert> }
+    <div class="image-workspace">
+        <article>
+            <h2>Brief your agent</h2>
+            <p>Create artwork for a post, report or presentation using your personal Codex connection.</p>
+            @if (!available)
+            {
+                <div class="image-note">
+                    @if (catalog?.CodexConnected == true)
+                    { <a href="/integrations/settings?provider=Hermes">Enable Hermes model runs →</a> }
+                    else
+                    { <a href="/integrations/openai">Connect your ChatGPT subscription →</a> }
+                </div>
+            }
+            <EditForm Model="Brief" method="post" FormName="image" OnValidSubmit="Generate">
+                <label>Art direction<InputSelect @bind-Value="Brief.Agent">
+                    @foreach (var agent in VisualDesk.Agents(catalog)) { <option value="@agent" selected="@(Brief.Agent == agent)">@agent</option> }
+                </InputSelect></label>
+                <label>Visual brief<InputTextArea rows="7" maxlength="3000" required @bind-Value="Brief.Prompt"
+                    placeholder="A light-filled South African office, two colleagues planning a product launch. Warm editorial photography, violet accents, clear space on the left for a headline." /></label>
+                <label>Format<InputSelect @bind-Value="Brief.Shape">
+                    <option value="square" selected="@(Brief.Shape == "square")">Square · Social post</option>
+                    <option value="landscape" selected="@(Brief.Shape == "landscape")">Landscape · Slide or banner</option>
+                    <option value="portrait" selected="@(Brief.Shape == "portrait")">Portrait · Document cover</option>
+                </InputSelect></label>
+                <label>Quality<InputSelect @bind-Value="Brief.Quality">
+                    <option value="low" selected="@(Brief.Quality == "low")">Low · Quick concept</option>
+                    <option value="medium" selected="@(Brief.Quality == "medium")">Medium · Everyday use</option>
+                    <option value="high" selected="@(Brief.Quality == "high")">High · Final artwork</option>
+                </InputSelect></label>
+                <p>Your brief and agent direction go to OpenAI and use your ChatGPT allowance. Remove sensitive details first. Custom agents include their saved instructions.</p>
+                <button class="primary" disabled="@(!available)">✦ Generate one image</button>
+            </EditForm>
+        </article>
+        <article class="image-result" aria-live="polite">
+            @if (selected == null)
+            {
+                <div class="image-placeholder">
+                    <div class="artboards" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <h2>Preview your artwork</h2>
+                    <p>Describe the subject, style, colours and where the image will appear. Only you and your authorised MCP clients can access images until you save them to a draft or share the files.</p>
+                </div>
+            }
+            else
+            {
+                <h2>@selected.Agent</h2>
+                @if (selected.TurnId != null)
+                {
+                    <a href="@("/experts?role=" + Uri.EscapeDataString(selected.Agent) + "&turn=" + selected.TurnId)">Review the expert draft →</a>
+                }
+                <p>@selected.Shape · @selected.Quality quality · @selected.State</p>
+                @if (selected.State == VisualState.Ready)
+                {
+                    <img src="/marketing/images/@selected.Id" alt="@selected.Prompt" />
+                    <div class="actions">
+                        <a class="primary" href="@Use(selected)">@(selected.PostId != null ? "Preview on original post" : "Use in new post") →</a>
+                        <a class="outline" href="/marketing/images/@selected.Id?download=1" download>Download image</a>
+                    </div>
+                    <p>Save the post to attach this image, or download it to insert into a document. Check any text, figures and brand details before sharing.</p>
+                }
+                else if (selected.State == VisualState.Failed)
+                {
+                    <p class="image-note">@selected.Error</p>
+                }
+                else
+                {
+                    <div class="image-placeholder" data-visual-job="@selected.Id">
+                        <h2>@(selected.State == VisualState.Queued ? "Brief queued" : "Creating your image…")</h2>
+                        <p>This can take a few minutes. You can leave this page and return to your library.</p>
+                        <a class="outline" href="/marketing/images?id=@selected.Id">Check progress</a>
+                    </div>
+                }
+            }
+        </article>
+    </div>
+    <h2>Your image library</h2>
+    @if (recent.Count == 0) { <p>Your generated images will appear here.</p> }
+    <div class="image-library">
+        @foreach (var item in recent.Take(12))
+        {
+            <a href="/marketing/images?id=@item.Id">
+                @if (item.State == VisualState.Ready) { <img loading="lazy" src="/marketing/images/@item.Id" alt="@item.Prompt" /> }
+                else { <div>@item.State</div> }
+                <strong>@item.Agent</strong><span>@item.Prompt</span>
+            </a>
+        }
+    </div>
+    <div class="actions">
+        @if (page > 1) { <a class="outline" href="/marketing/images?page=@(page-1)">← Newer images</a> }
+        @if (recent.Count > 12) { <a class="outline" href="/marketing/images?page=@(page+1)">Older images →</a> }
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Post { get; set; }
+    [SupplyParameterFromQuery] public Guid? Turn { get; set; }
+    [SupplyParameterFromQuery] public string? Agent { get; set; }
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [SupplyParameterFromForm(FormName = "image")] private ImageInput Brief { get; set; } = new();
+    public sealed class ImageInput
+    {
+        public string Agent { get; set; } = "Social Media Manager";
+        public string Prompt { get; set; } = "";
+        public string Shape { get; set; } = "square";
+        public string Quality { get; set; } = "medium";
+    }
+
+    private int page;
+    private string? error;
+    private HermesCatalog? catalog;
+    private bool available => Hermes.Ready && catalog?.CodexConnected == true;
+    private List<MarketingVisual> recent = [];
+    private MarketingVisual? selected;
+    private static string Use(MarketingVisual image) => "/marketing?view=edit&visual=" + image.Id +
+        (image.PostId != null ? "&id=" + image.PostId : image.TurnId != null ? "&draft=" + image.TurnId : "");
+
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        page = Math.Clamp(Page ?? 1, 1, 1000000);
+        recent = await Images.Mine.AsNoTracking().OrderByDescending(x => x.Created).Skip((page - 1) * 12).Take(13).ToListAsync();
+        catalog = await Hermes.CatalogAsync(Http.RequestAborted);
+        if (Id != null) selected = await Images.Mine.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Id);
+        if (!HttpMethods.IsGet(Http.Request.Method)) return;
+        if (selected != null)
+        {
+            Brief = new() { Agent = selected.Agent, Prompt = selected.Prompt, Shape = selected.Shape, Quality = selected.Quality };
+            return;
+        }
+        if (Id != null) error = "Image unavailable.";
+        if (Agent != null && VisualDesk.Agents(catalog).Contains(Agent)) Brief.Agent = Agent;
+        if (Post != null && await Marketing.Visible.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Post) is { } post)
+        {
+            var text = $"Illustrate this {post.Channel} post without repeating the copy as text. {post.Title} — {post.Copy}";
+            Brief.Prompt = text[..Math.Min(text.Length, 3000)];
+        }
+        if (Turn != null && await Experts.Mine.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Turn &&
+            x.State == DraftState.Review) is { Answer: { } answer } draft)
+        {
+            if (VisualDesk.Agents(catalog).Contains(draft.Expert)) Brief.Agent = draft.Expert;
+            Brief.Prompt = answer[..Math.Min(3000, answer.Length)];
+        }
+    }
+    private async Task Generate()
+    {
+        var result = await Images.QueueAsync(Brief.Agent, Brief.Prompt, Brief.Shape, Brief.Quality,
+            selected?.PostId ?? Post, selected?.TurnId ?? Turn, Http.RequestAborted);
+        if (result.Job != null) Nav.NavigateTo("/marketing/images?id=" + result.Job.Id);
+        else error = result.Error;
+    }
+}

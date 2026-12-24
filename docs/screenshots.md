@@ -38,6 +38,8 @@ Start with a campaign and a budget. Check the timing of each post in the calenda
 | --- | --- |
 | [![Draft and review cards with previews for different channels](assets/studio.png)](assets/studio.png) | [![Cedar and Coast Studio with two shared campaigns and a shared library](assets/partners.png)](assets/partners.png) |
 
+[![Image studio with a sample brief, art direction and format controls](assets/image-studio.png)](assets/image-studio.png)
+
 [Marketing guide](marketing-hub.md) · [Partner access and offboarding](partners.md)
 
 ## CRM and sales

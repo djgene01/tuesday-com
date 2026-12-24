@@ -1,4 +1,4 @@
-﻿@page "/marketing"
+@page "/marketing"
 @using Tuesday.Domain.Workspaces
 @using Tuesday.Infrastructure.Persistence
 @using Tuesday.Infrastructure.Queries
@@ -7,6 +7,8 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
 @inject MarketingDesk Desk
 @inject ExpertDesk ExpertsDesk
+@inject VisualDesk Images
+@inject Tuesday.Application.Tenancy.ITenantContext Tenant
 @inject TuesdayDbContext Db
 @inject NavigationManager Nav
 
@@ -17,6 +19,7 @@
         @if (Desk.Team)
         {
             <div class="actions">
+                @if (Admin) { <a class="outline" href="/marketing/images">✦ Image studio</a> }
                 <a class="outline" href="/marketing?view=campaign">＋ Campaign</a>
                 <a class="primary" href="/marketing?view=edit">＋ Create content</a>
             </div>
@@ -75,7 +78,7 @@
     else if ((Desk.Team && View == "edit") || (Desk.Guest && Id != null))
     {
         @if (Id != null && current == null) { <p>This review is no longer available.</p> }
-        else if (Desk.Team && campaigns.Count == 0) { <article><a href="/marketing?view=campaign">Create your first campaign →</a></article> }
+        else if (Desk.Team && campaigns.Count == 0) { <article><a href="@("/marketing?view=campaign" + (Visual == null ? "" : "&visual=" + Visual + (Draft == null ? "" : "&draft=" + Draft)))">Create your first campaign →</a></article> }
         else
         {
             <div class="split">
@@ -101,6 +104,23 @@
                                 <label>Planned date<InputDate required @bind-Value="Post.Day" /></label>
                                 <label>Time (SAST)<InputDate Type="InputDateType.Time" required @bind-Value="Post.Time" /></label>
                             </div>
+                            @if (Admin)
+                            {
+                                <div class="image-picker">
+                                    <a href="@("/marketing/images" + (current != null ? "?post=" + current.Id : Draft != null ? "?turn=" + Draft : ""))" target="_blank" rel="noopener">✦ Generate an image in a new tab ↗</a>
+                                    <p>Use the saved brief or describe a new image. Save this draft to share the selected image with the team.</p>
+                                    <button type="button" class="outline" data-refresh-images>Refresh images</button>
+                                    <span role="status" data-refresh-result></span>
+                                    <label>From your private studio<select name="generated" data-image-picker>
+                                        <option value="">@(current?.AssetId != null ? "Keep current image" : "Choose a generated image")</option>
+                                        @foreach (var item in recent)
+                                        {
+                                            <option value="@item.Id" selected="@(item.Id == Visual)">@item.Shape · @item.Prompt[..Math.Min(70,item.Prompt.Length)]</option>
+                                        }
+                                    </select></label>
+                                    <img class="chosen-image" hidden="@(Visual == null)" src="@(Visual != null ? "/marketing/images/" + Visual : null)" alt="Selected image preview" />
+                                </div>
+                            }
                             <label>Image · PNG or JPEG up to 3 MB<input type="file" name="image" accept="image/png,image/jpeg" /></label>
                             @if (current?.AssetId != null) { <label><input type="checkbox" name="remove" /> Remove current image</label> }
                             @if (current?.State == CreativeState.Approved) { <p>Saving changes returns this item to draft for a fresh review.</p> }
@@ -305,6 +325,9 @@
     [SupplyParameterFromQuery] public string? View { get; set; }
     [SupplyParameterFromQuery] public Guid? Id { get; set; }
     [SupplyParameterFromQuery] public Guid? Campaign { get; set; }
+    [SupplyParameterFromQuery] public Guid? Visual { get; set; }
+    private bool Admin => Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin;
+    private List<MarketingVisual> recent = [];
     [SupplyParameterFromQuery] public string? Day { get; set; }
     [SupplyParameterFromQuery] public string? Month { get; set; }
     [SupplyParameterFromForm(FormName="plan")] private Campaign Plan { get; set; } = new();
@@ -346,6 +369,12 @@
         campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(x => x.Start).ToDictionaryAsync(x => x.Id);
         if (View == "overview") deals = await Db.Set<Deal>().AsNoTracking().ToListAsync();
         if (View == "campaign" && Id != null && !campaigns.ContainsKey(Id.Value)) error = "Campaign unavailable.";
+        if (Admin && View == "edit")
+        {
+            recent = await Images.Mine.AsNoTracking().Where(v => v.State == VisualState.Ready)
+                .OrderByDescending(v => v.Id == Visual).ThenByDescending(v => v.Created).Take(30).ToListAsync();
+            if (Visual != null && !recent.Any(v => v.Id == Visual)) { error = "Generated image unavailable."; Visual = null; }
+        }
         if (View == "edit" && current != null)
         {
             guests = await Desk.PartnersAsync();
@@ -374,7 +403,8 @@
     private async Task SavePlan()
     {
         error = await Desk.CampaignAsync(Id,Plan);
-        if (error == null) Nav.NavigateTo("/marketing?view=campaigns");
+        if (error == null) Nav.NavigateTo(Visual == null ? "/marketing?view=campaigns" :
+            "/marketing?view=edit&visual=" + Visual + (Draft == null ? "" : "&draft=" + Draft));
     }
     private async Task SavePost()
     {
@@ -383,7 +413,16 @@
         if (file?.Length > 3145728) { error = "Choose an image up to 3 MB."; return; }
         using var buffer = new MemoryStream();
         if (file != null) await file.CopyToAsync(buffer);
-        error = await Desk.SaveAsync(Id,Post,buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"));
+        byte[]? bytes = buffer.Length > 0 ? buffer.ToArray() : null;
+        if (!string.IsNullOrEmpty(form["generated"]))
+        {
+            if (bytes != null || form.ContainsKey("remove")) { error = "Choose one image source or remove the current image."; return; }
+            if (!Admin || !Guid.TryParse(form["generated"], out var imageId) ||
+                await Images.FileAsync(imageId, Http.RequestAborted) is not { } generated)
+            { error = "Generated image unavailable."; return; }
+            bytes = generated.Bytes;
+        }
+        error = await Desk.SaveAsync(Id,Post,bytes,form.ContainsKey("remove"));
         if (error == null) Nav.NavigateTo(Id == null ? "/marketing?view=studio" : $"/marketing?view=edit&id={Id}");
     }
     private async Task Act()
