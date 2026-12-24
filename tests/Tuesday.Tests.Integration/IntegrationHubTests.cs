@@ -314,9 +314,36 @@ public sealed class IntegrationHubTests : IDisposable
         Assert.Empty(transport.Requests);
     }
 
+    [Fact]
+    public async Task StoredSkippedMonthUsesAReleasedVersionForBothLinkedInRequests()
+    {
+        config[Prefix(Channel.LinkedIn) + "Version"] = "202612";
+        var (post, job) = await LinkedInWithImage();
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(CreativeState.Published, post.State);
+        Assert.Equal(new[] { "202611", "202611" }, transport.ApiMonths);
+    }
+
+    [Fact]
+    public async Task LinkedInVersionRejectionStopsBeforeUploadAndLeavesThePostApproved()
+    {
+        transport.Failure = "month";
+        var (post, job) = await LinkedInWithImage();
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(CreativeState.Approved, post.State);
+        Assert.Equal(DeliveryState.Rejected, job.State);
+        Assert.Equal("202606", Assert.Single(transport.ApiMonths));
+        Assert.Contains("API month 202606 (HTTP 426)", job.Result);
+        Assert.Single(transport.Requests);
+        Assert.Null(transport.Upload);
+        Assert.Null(await desk.QueueAsync(Channel.LinkedIn, new DraftInput { Revision = post.Revision }, post.Id, null));
+        Assert.Single(transport.Requests);
+    }
+
     private sealed class Traffic : HttpMessageHandler
     {
         public readonly List<(Uri Url, string Body, string? Auth)> Requests = [];
+        public readonly List<string> ApiMonths = [];
         public bool Timeout;
         public byte[]? Upload;
         public string Failure = "";
@@ -326,8 +353,10 @@ public sealed class IntegrationHubTests : IDisposable
             var url = request.RequestUri!;
             Requests.Add((url, request.Content == null ? "" : await request.Content.ReadAsStringAsync(token), request.Headers.Authorization?.ToString()));
             if (Timeout) throw new TaskCanceledException();
+            if (url.Host == "api.linkedin.com") ApiMonths.Add(request.Headers.GetValues("LinkedIn-Version").Single());
             if (url.AbsolutePath == "/rest/images")
             {
+                if (Failure == "month") return new HttpResponseMessage(HttpStatusCode.UpgradeRequired);
                 var host = Failure == "unsafe" ? "other.example" : "www.linkedin.com";
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
                     new { value = new { uploadUrl = $"https://{host}/dms-uploads/abc", image = "urn:li:image:approved" } }) };

@@ -165,7 +165,11 @@
                         @if (value.SignedIn && !Manual)
                         {
                             <input type="hidden" name="account" value="@value.Account" />
-                            <input type="hidden" name="version" value="@value.Version" />
+                            @if (provider == "LinkedIn")
+                            {
+                                <LinkedInMonth Field="version" Month="@entry.Version" />
+                            }
+                            else { <input type="hidden" name="version" value="@value.Version" /> }
                             <input type="hidden" name="clientId" value="@value.ClientId" />
                             <input type="hidden" name="mode" value="@(Mail ? "oauth" : "token")" />
                             <a href="/integrations/settings?provider=@provider&manual=true">Switch to manual setup →</a>
@@ -177,10 +181,14 @@
                             <ChannelGuide Provider="@provider" />
                             <h3 class="setup-step"><b>1</b> Identify the sending account</h3>
                             <label>@AccountLabel<input type="@(Mail ? "email" : "text")" name="account" placeholder="@Example" required maxlength="254" value="@entry.Account" /></label>
-                            @if (!Mail)
+                            @if (provider == "LinkedIn")
                             {
-                                <label>@(provider == "LinkedIn" ? "LinkedIn API month · YYYYMM" : "Graph API version · vNN.0")
-                                    <input name="version" value="@entry.Version" required maxlength="6" placeholder="@(provider == "LinkedIn" ? "YYYYMM" : "vNN.0")" /></label>
+                                <LinkedInMonth Field="version" Month="@entry.Version" />
+                            }
+                            else if (!Mail)
+                            {
+                                <label>Graph API version · vNN.0
+                                    <input name="version" value="@entry.Version" required maxlength="6" placeholder="vNN.0" /></label>
                             }
                             <h3 class="setup-step"><b>2</b> Add sending access</h3>
                             <p>@(value.HasCredential ? "Leave secrets blank to keep the same account and credential type. For a different account or method, enter new credentials." : "For drafts only, leave the access token empty and delivery off.")</p>

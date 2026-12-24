@@ -1,0 +1,11 @@
+<label>LinkedIn API month
+    <input name="@Field" value="@(string.IsNullOrEmpty(Month) ? LinkedInApi.Recommended : Month)"
+           required maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="YYYYMM" />
+</label>
+<p>Use @LinkedInApi.Recommended unless your app needs another
+    <a href="@LinkedInApi.Releases" target="_blank" rel="noopener noreferrer">supported release</a>.
+    LinkedIn skips some calendar months. @(Field == "version" ? "Save settings to update delivery without signing in again." : "This applies the next time you connect.")</p>
+@code {
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+    [Parameter, EditorRequired] public string Month { get; set; } = "";
+}

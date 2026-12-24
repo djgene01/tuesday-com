@@ -125,6 +125,18 @@
                     <p>Prepared @When(job.Created) SAST</p>
                     @if (job.Decided != null) { <p>Decision @When(job.Decided.Value) SAST</p> }
                     <p>@job.Result</p>
+                    @if (job.Channel == Channel.LinkedIn && job.State == DeliveryState.Rejected && job.Result.Contains("HTTP 426"))
+                    {
+                        <p>The API month was rejected. This delivery will not retry automatically.</p>
+                        @if (Desk.Admin)
+                        {
+                            <a class="lead" href="/integrations/settings?provider=LinkedIn">LinkedIn delivery settings →</a>
+                        }
+                        @if (job.CreativeId != null)
+                        {
+                            <a class="lead" href="/marketing?view=edit&id=@job.CreativeId">Return to approved post →</a>
+                        }
+                    }
                     @if (job.State is DeliveryState.Sending or DeliveryState.Uncertain)
                     { <p>Check the provider before attempting another delivery. Tuesday will not retry automatically.</p> }
                     @if (job.State == DeliveryState.Review)

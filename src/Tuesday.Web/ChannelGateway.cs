@@ -15,7 +15,7 @@ public record DispatchResult(DeliveryState State, string Note);
 public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITenantContext tenant, ConnectionStore? store = null)
 {
     private ConnectionValues Section(Channel channel) => store?.Read(channel.ToString()) ??
-        config.GetSection($"Integrations:Tenants:{tenant.TenantId}:{channel}").Get<ConnectionValues>() ?? new();
+        LinkedInApi.ReadSettings(channel.ToString(), config.GetSection($"Integrations:Tenants:{tenant.TenantId}:{channel}").Get<ConnectionValues>() ?? new());
 
     public static bool Mail(Channel c) => c is Channel.Gmail or Channel.Outlook;
     public static bool Social(Channel c) => c is Channel.Facebook or Channel.LinkedIn or Channel.Instagram;
@@ -36,7 +36,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         {
             Channel.Gmail or Channel.Outlook => Email(account),
             Channel.LinkedIn => Regex.IsMatch(account, @"^urn:li:(organization|person):[A-Za-z0-9_-]+\z") &&
-                Regex.IsMatch(s.Version, @"^[0-9]{4}(0[1-9]|1[0-2])\z"),
+                LinkedInApi.Usable(s.Version),
             _ => Regex.IsMatch(account, @"^[0-9]{3,30}\z") &&
                 Regex.IsMatch(s.Version, @"^v[0-9]{1,3}\.0\z")
         };
@@ -93,6 +93,9 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
             $"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{body}";
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(raw)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
+
+    private static DispatchResult VersionRejected(string version) => new(DeliveryState.Rejected,
+        $"LinkedIn rejected API month {version} (HTTP 426). No post sent. Update the API month in LinkedIn settings, then queue the approved post again.");
 
     private static string Commentary(string text)
     {
@@ -171,6 +174,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                             return new(DeliveryState.Rejected, "Invalid LinkedIn image. No post sent.");
                         using var init = await Call("https://api.linkedin.com/rest/images?action=initializeUpload",
                             new { initializeUploadRequest = new { owner = account } });
+                        if ((int)init.StatusCode == 426) return VersionRejected(s.Version);
                         if (!init.IsSuccessStatusCode)
                             return new(DeliveryState.Rejected, $"LinkedIn could not start the image upload (HTTP {(int)init.StatusCode}). Check posting permissions and API version. No post sent.");
                         var info = (await init.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("value");
@@ -235,11 +239,11 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                 return new(DeliveryState.Accepted, $"Provider accepted the request (HTTP {(int)result.StatusCode}).");
             if (channel == Channel.LinkedIn && (int)result.StatusCode is >= 400 and < 500 and not 408)
             {
+                if ((int)result.StatusCode == 426) return VersionRejected(s.Version);
                 var advice = (int)result.StatusCode switch
                 {
                     401 => "Reconnect LinkedIn in Setup guide.",
                     403 => "Check the publishing permission and author account.",
-                    426 => "Update the LinkedIn API month in Setup guide.",
                     429 => "Wait for the account rate limit to reset.",
                     _ => "Check the approved copy, attachment and author. Check for duplicates before queuing again."
                 };

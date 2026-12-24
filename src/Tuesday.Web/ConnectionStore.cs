@@ -58,14 +58,14 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         if (row == null)
         {
             if (provider == "Hermes") return new() { Enabled = true };
-            return config.GetSection($"Integrations:Tenants:{tenantId}:{provider}").Get<ConnectionValues>() ?? new();
+            return LinkedInApi.ReadSettings(provider, config.GetSection($"Integrations:Tenants:{tenantId}:{provider}").Get<ConnectionValues>() ?? new());
         }
         try
         {
             var result = JsonSerializer.Deserialize<ConnectionValues>(Protector(tenantId, provider).Unprotect(row.ProtectedData))
                 ?? throw new JsonException();
             result.Revision = row.Revision;
-            return result;
+            return LinkedInApi.ReadSettings(provider, result);
         }
         catch (Exception e) when (e is CryptographicException or JsonException)
         {
@@ -205,13 +205,14 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         var channel = Enum.Parse<Channel>(provider);
         value.Account = field("account");
         value.Version = ChannelGateway.Mail(channel) ? "" : field("version");
+        if (channel == Channel.LinkedIn && !LinkedInApi.Usable(value.Version)) return LinkedInApi.Advice;
         value.Expert = field("expert");
         if (value.Expert != "" && !HermesExperts.ConversationRoles.Contains(value.Expert)) return "Choose a listed Hermes expert.";
         if (ChannelGateway.Describe(channel, value).Account == "")
             return channel switch
             {
                 Channel.Gmail or Channel.Outlook => "Enter the full sending email address, for example sales@example.com.",
-                Channel.LinkedIn => "Check the account URN and the API month. Use urn:li:organization:123 or a person URN and a valid six-digit month such as 202606.",
+                Channel.LinkedIn => "Check the account URN. Use urn:li:organization:123 or a person URN.",
                 _ => "Enter a numeric ID of 3 to 30 digits and the Graph version used by your app, for example v25.0."
             };
         var same = current.Account == value.Account;

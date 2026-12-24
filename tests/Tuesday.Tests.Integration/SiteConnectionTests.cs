@@ -282,6 +282,29 @@ public class SiteConnectionTests : IDisposable
     }
 
     [Fact]
+    public async Task LinkedInVersionChangesPreserveTheOAuthGrantAndRejectUnreleasedMonths()
+    {
+        var values = new ConnectionValues { Account = "urn:li:person:123", Version = "202606", Token = Key,
+            Expires = DateTimeOffset.UtcNow.AddDays(10) };
+        Assert.Null(await store.LinkAsync("LinkedIn", 0, values, default));
+        IFormCollection Fields(string month) => Form(("account", values.Account), ("version", month), ("enabled", "yes"));
+        foreach (var month in new[] { "202612", "202511", "202613", "999912" })
+        {
+            Assert.Equal(LinkedInApi.Advice, await store.UpdateAsync("LinkedIn", 1, Fields(month), "save", default));
+            var app = new ConnectionValues { ClientId = "example", ClientSecret = Key, Version = month };
+            Assert.Equal(LinkedInApi.Advice, await store.RegisterAsync("LinkedIn", 0, app, default));
+        }
+        Assert.Null(await store.UpdateAsync("LinkedIn", 1, Fields("202611"), "save", default));
+        var next = store.Read("LinkedIn");
+        Assert.True(next.Enabled && next.SignedIn);
+        Assert.Equal(Key, next.Token);
+        Assert.Equal("202611", next.Version);
+        Assert.Equal(values.Expires, next.Expires);
+        Assert.Equal("202611", LinkedInApi.ReadSettings("OAuth.LinkedIn", new() { Version = "202612" }).Version);
+        Assert.Equal("v25.0", LinkedInApi.ReadSettings("OAuth.Facebook", new() { Version = "v25.0" }).Version);
+    }
+
+    [Fact]
     public async Task LinkedInOrganisationUsesCompanyPermissionAndConfiguredPageOnly()
     {
         var app = new ConnectionValues { ClientId = "abc", ClientSecret = Key, Version = "202606", BusinessId = "998877" };

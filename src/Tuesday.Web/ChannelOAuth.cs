@@ -46,8 +46,7 @@ public sealed class ChannelOAuth(HttpClient http)
         }
         if (p == "LinkedIn" && app.BusinessId != "" && !Numeric(app.BusinessId))
             return "Use the numeric LinkedIn organisation ID or leave it blank for a personal profile.";
-        if (p == "LinkedIn" && !Regex.IsMatch(app.Version, @"\A[0-9]{4}(0[1-9]|1[0-2])\z"))
-            return "Enter a supported LinkedIn API month in YYYYMM format.";
+        if (p == "LinkedIn" && !LinkedInApi.Usable(app.Version)) return LinkedInApi.Advice;
         return null;
     }
 

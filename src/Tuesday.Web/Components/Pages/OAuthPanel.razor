@@ -72,9 +72,13 @@
                 <label>@(Meta ? "App ID" : "Client ID")<input required name="oauthId" maxlength="512" value="@app.ClientId" /></label>
                 <label>@(Meta ? "App secret" : "Client secret")<input type="password" name="oauthSecret" maxlength="4096" autocomplete="new-password"
                     required="@(!ready)" placeholder="@(ready ? "Leave blank to keep for the same ID" : "Paste the secret value")" /></label>
-                @if (Meta || Provider == "LinkedIn")
+                @if (Provider == "LinkedIn")
                 {
-                    <label>@(Meta ? "Graph API version" : "LinkedIn API month")<input name="apiVersion" required maxlength="6" placeholder="@(Meta ? "vNN.0" : "YYYYMM")" value="@app.Version" /></label>
+                    <LinkedInMonth Field="apiVersion" Month="@app.Version" />
+                }
+                else if (Meta)
+                {
+                    <label>Graph API version<input name="apiVersion" required maxlength="6" placeholder="vNN.0" value="@app.Version" /></label>
                 }
                 @if (Meta)
                 {
