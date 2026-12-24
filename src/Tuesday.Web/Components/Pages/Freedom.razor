@@ -1,0 +1,142 @@
+@page "/executive/freedom"
+@using System.Globalization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject FreedomDesk Desk
+@inject NavigationManager Nav
+
+<PageTitle>Financial freedom · Tuesday</PageTitle>
+@if (data is { } d)
+{
+    var revenue = d.Revenue;
+    <main class="freedom">
+        <header>
+            <div><small>EXECUTIVE / @d.Today.ToString("dd MMM yyyy")</small><h1>Financial freedom</h1></div>
+            <nav><a href="/executive/ceo">CEO overview</a><a href="/customers">Subscriptions ↗</a></nav>
+        </header>
+        @if (error != null) { <p role="alert">@error</p> }
+        else if (preview) { <p role="status">Preview only. Your saved plan is unchanged. <a href="/executive/freedom">Discard preview</a></p> }
+        else if (Saved) { <p role="status">Plan saved.</p> }
+        <div class="stats">
+            <article>Monthly recurring revenue<strong>@Money(revenue.Mrr)</strong><small>@revenue.Paying paying @(revenue.Paying == 1 ? "company" : "companies")</small></article>
+            <article>Annual run rate<strong>@Money(revenue.Arr)</strong><small>Current active plans</small></article>
+            <article>Monthly revenue at risk<strong>@Money(d.Exposed)</strong><a href="/customers">@revenue.Renewing @(revenue.Renewing == 1 ? "renewal" : "renewals") due →</a></article>
+            <article>Acquisition cost estimate<strong>@Money(d.Cost)</strong><a href="#costs">Campaign breakdown ↓</a></article>
+        </div>
+        <div class="layout">
+            <section>
+                @if (plan != null)
+                {
+                    var f = new FreedomForecast(revenue.Mrr,plan);
+                    <article class="hero">
+                        <small>MONTHLY INCOME TARGET · @(preview ? "PREVIEW" : "SAVED PLAN")</small>
+                        <h2>@Money(f.Available) <span>available of @Money(plan.Income)</span></h2>
+                        <progress value="@Number(f.Progress)" max="100" aria-label="Income target covered"></progress>
+                        <div class="pair"><b>@f.Progress.ToString("0.##")% covered</b><b>@(f.Gap == 0 ? "Target covered" : Money(f.Gap) + " gap")</b></div>
+                        <div class="pair"><div>Required monthly revenue<strong>@Money(plan.Required)</strong></div><div>Projected target<strong>@Eta(f,d.Today)</strong></div></div>
+                    </article>
+                    <article>
+                        <h2>Where the money goes</h2>
+                        <div class="pair">Recurring revenue<b>@Money(revenue.Mrr)</b></div>
+                        <div class="pair">Operating expenses<b>− @Money(plan.Expenses)</b></div>
+                        <div class="pair">Reserve<b>− @Money(plan.Reserve)</b></div>
+                        <div class="pair">Available for income<b>@Money(f.Available)</b></div>
+                        @if (d.Exposed > 0)
+                        { <p>If all at-risk revenue were lost, available income would fall to @Money(f.Available - d.Exposed).</p> }
+                    </article>
+                    <article>
+                        <h2>Income outlook</h2>
+                        <p>Monthly amount available after expenses and reserve. Bars show coverage of your target.</p>
+                        @foreach (var month in new[] { 0,3,6,9,12 })
+                        {
+                            var value = f.At(month);
+                            <div class="bar"><span>@(month == 0 ? "Today" : d.Today.AddMonths(month).ToString("MMM yyyy"))</span>
+                                <progress value="@Number(Math.Clamp(value,0,plan.Income))" max="@Number(plan.Income)" aria-label="@($"Income in {month} months")"></progress><b>@Money(value)</b></div>
+                        }
+                        <p>Assumes constant net monthly growth, unchanged expenses and reserve, and continued renewals. The target date marks business income coverage. Taxes, investments and personal wealth are outside this projection.</p>
+                    </article>
+                }
+                else
+                {
+                    <article class="hero">
+                        <small>YOUR MONTHLY TARGET</small>
+                        <h2>How much recurring revenue would cover your income?</h2>
+                        <p>Enter your costs and target to see the monthly shortfall and projected date. Preview different assumptions before saving.</p>
+                    </article>
+                }
+                <article id="costs">
+                    <h2>Customer acquisition cost</h2>
+                    <p>All recorded campaign spend divided by distinct companies whose first recorded subscription has a campaign. Includes past customers. Excludes payroll and unassigned acquisition costs.</p>
+                    <div class="pair">Campaign spend<b>@Money(d.Spend)</b></div>
+                    <div class="pair">Attributed companies<b>@d.Customers</b></div>
+                    @if (d.Unattributed > 0) { <p>@d.Unattributed companies have no matching first campaign.</p> }
+                    @foreach (var row in d.Acquisition)
+                    {
+                        <div class="pair"><div><a href="/marketing?view=campaign&amp;id=@row.Id">@row.Campaign</a>
+                            <small>@Money(row.Spend) spent · @row.Customers acquired</small></div><b>@Money(row.Cost)</b></div>
+                    }
+                    <p>— means spend or acquisition data is missing. <a href="/marketing?view=campaigns">Review campaigns →</a></p>
+                </article>
+            </section>
+            <aside>
+                <article>
+                    <small>PRIVATE PLAN · ZAR</small><h2>Monthly assumptions</h2>
+                    <p>Saved for your admin account in this workspace. Enter zero for costs that do not apply.</p>
+                    <EditForm Model="model" FormName="freedom" method="post" OnSubmit="Submit">
+                        <input type="hidden" name="revision" value="@revision" />
+                        @foreach (var field in fields)
+                        {
+                            <label>@field.Label<input name="@field.Name" type="number" required min="@(field.Name == "income" ? "0.01" : "0")" step="0.01" max="999999999999" value="@values.GetValueOrDefault(field.Name)" /></label>
+                        }
+                        <p>Include marketing once in monthly costs. Historical campaign spend is only used for acquisition analysis. Net growth is the increase in monthly recurring revenue after lost customers.</p>
+                        <div class="buttons"><button name="action" value="preview">Preview</button><button name="action" value="save">Save plan</button></div>
+                    </EditForm>
+                </article>
+            </aside>
+        </div>
+    </main>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private readonly object model = new();
+    private FreedomData? data;
+    private FreedomPlan? plan;
+    private int revision;
+    private string? error;
+    private bool preview;
+    private readonly Dictionary<string,string> values = [];
+    private static readonly (string Name,string Label)[] fields = [
+        ("income","Personal income target before tax"),("payroll","Staff costs excluding your income"),
+        ("systems","Software and hosting"),("marketing","Marketing and sales"),("other","Other operating costs"),
+        ("reserve","Monthly reserve"),("growth","Net monthly revenue added")];
+    private static string Number(decimal n) => n.ToString(CultureInfo.InvariantCulture);
+    private static string Money(decimal? n) => n == null ? "—" : "R" + n.Value.ToString("N2",CultureInfo.InvariantCulture);
+    private static string Eta(FreedomForecast f,DateOnly day) => f.Months switch
+    {
+        0 => "Today", null => "No growth", > 1200 => "Over 100 years",
+        var n => day.AddMonths((int)n.Value).ToString("MMM yyyy")
+    };
+    protected override async Task OnInitializedAsync()
+    {
+        data = await Desk.Read(Http.RequestAborted);
+        plan = data.Plan;
+        if (plan == null) return;
+        revision = plan.Revision;
+        decimal[] amounts = [plan.Income,plan.Payroll,plan.Systems,plan.Marketing,plan.Other,plan.Reserve,plan.Growth];
+        for (int i=0;i<fields.Length;i++) values[fields[i].Name] = Number(amounts[i]);
+    }
+    private async Task Submit()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        foreach (var field in fields) values[field.Name] = form[field.Name].ToString();
+        if (!int.TryParse(form["revision"],out var version) || version != revision)
+        { error = "Plan changed. Reload this page."; return; }
+        decimal Get(string name) => decimal.TryParse(values[name],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var value) ? value : -1;
+        var input = new FreedomPlan(Get("income"),Get("payroll"),Get("systems"),Get("marketing"),Get("other"),Get("growth"),Get("reserve"),revision);
+        if (!input.Valid) { error = "Complete all fields using positive income and non-negative amounts up to two decimal places."; return; }
+        if (form["action"] != "save") { plan = input; preview = true; return; }
+        error = await Desk.Save(input,Http.RequestAborted);
+        if (error == null) Nav.NavigateTo("/executive/freedom?saved=true");
+    }
+}
