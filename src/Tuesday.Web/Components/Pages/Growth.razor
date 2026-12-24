@@ -1,0 +1,133 @@
+@page "/growth"
+@using Microsoft.EntityFrameworkCore
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject GrowthDesk Desk
+@inject NavigationManager Nav
+
+<PageTitle>Growth Director · Tuesday</PageTitle>
+@if (report is { } today && settings is { } policy)
+{
+    <div class="hub growth">
+        <header>
+            <div>
+                <small>Executive · @today.Day.ToString("dd MMM yyyy") · SAST</small>
+                <h1>Growth Director</h1>
+            </div>
+            <div class="actions">
+                <a class="outline" href="/executive">Command centre</a>
+                <a class="outline" href="/marketing/launches">Product launches</a>
+            </div>
+        </header>
+        @if (error != null) { <article role="alert">@error</article> }
+        else if (Saved) { <p role="status">Growth settings saved.</p> }
+        <div class="columns">
+            <section aria-label="Today's growth report">
+                <article class="summary">
+                    <div class="kicker">Executive briefing</div>
+                    <p>@today.Brief</p>
+                    <div class="actions">
+                        @foreach (var group in today.Items.GroupBy(x => x.Area))
+                        {
+                            <span class="tag">@group.Key · @group.Count()</span>
+                        }
+                    </div>
+                </article>
+                <h2 class="queue">Opportunities <span>@today.Items.Length</span></h2>
+                @if (today.Items.Length == 0)
+                {
+                    <article>
+                        <strong>No opportunities flagged today</strong>
+                        <p>Check data coverage before drawing conclusions about performance.</p>
+                        <a href="/marketing?view=intelligence">Review campaign data →</a>
+                    </article>
+                }
+                @foreach (var item in today.Items)
+                {
+                    <article class="finding">
+                        <div class="kicker">@item.Area</div>
+                        <h3>@item.Title</h3>
+                        <p>@item.Detail</p>
+                        <a href="@item.Link">Review @item.Area.ToLowerInvariant() →</a>
+                    </article>
+                }
+            </section>
+            <section aria-label="Growth automation">
+                <article>
+                    <div class="kicker">Daily · 07:00 SAST</div>
+                    <h2>Automation</h2>
+                    <p>Choose how much work Tuesday should prepare each morning.</p>
+                    <EditForm Model="model" FormName="growth" method="post" OnSubmit="Save">
+                        <input type="hidden" name="revision" value="@policy.Revision" />
+                        <fieldset>
+                            <legend>Daily mode</legend>
+                            @foreach (var mode in modes)
+                            {
+                                <label class="choice">
+                                    <input type="radio" name="mode" value="@mode.Key" checked="@(policy.Mode == mode.Key)" required />
+                                    <span><strong>@mode.Name</strong><small>@mode.Help</small></span>
+                                </label>
+                            }
+                        </fieldset>
+                        <label>Daily Hermes attempt limit
+                            <select name="limit">
+                                @for (var n = 0; n <= 5; n++)
+                                {
+                                    <option value="@n" selected="@(n == policy.Limit)">@n</option>
+                                }
+                            </select>
+                        </label>
+                        <p>Each text generation attempt uses model allowance and counts toward this limit, including unsuccessful attempts. Review drafts before scheduling or publishing.</p>
+                        <p><a href="/executive/ceo?view=controls">CEO controls</a> can pause automatic drafts or limit them using the estimated monthly budget.</p>
+                        <button class="primary" type="submit">Save settings</button>
+                    </EditForm>
+                </article>
+                <article>
+                    <h2>Daily activity</h2>
+                    <div class="stat"><span>Attempts today</span><strong>@policy.Used / @policy.Limit</strong></div>
+                    <div class="stat"><span>Last run</span><strong>@(policy.LastRun?.ToString("dd MMM yyyy") ?? "No runs yet")</strong></div>
+                    @if (!string.IsNullOrWhiteSpace(policy.Status)) { <p>@policy.Status</p> }
+                    <a href="/marketing?view=studio">View creative studio →</a>
+                </article>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private static readonly (string Key,string Name,string Help)[] modes =
+    [
+        ("Off","Off","Keep this report available on demand."),
+        ("Brief","Daily briefing","Prepare a morning summary of opportunities."),
+        ("Draft","Briefing and drafts","Also draft replacement copy for declining social channels.")
+    ];
+    private readonly object model = new();
+    private GrowthReport? report;
+    private GrowthSettings? settings;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        report = await Desk.Report(Http.RequestAborted);
+        settings = await Desk.Settings(Http.RequestAborted);
+    }
+
+    private async Task Save()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        var mode = form["mode"].ToString();
+        if (!modes.Any(x => x.Key == mode) || !int.TryParse(form["limit"],out var limit) ||
+            limit is < 0 or > 5 || !int.TryParse(form["revision"],out var revision))
+        {
+            error = "Choose a daily mode and a limit between 0 and 5.";
+            return;
+        }
+        try
+        {
+            error = await Desk.Configure(mode,limit,revision,Http.RequestAborted);
+            if (error == null) Nav.NavigateTo("/growth?saved=true");
+        }
+        catch (DbUpdateException) { error = "Settings could not be saved. Refresh the page and try again."; }
+    }
+}

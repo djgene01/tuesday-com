@@ -44,7 +44,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
-            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
+            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -59,6 +59,17 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         if (expected != 200) return default;
         http.Response.Body.Position = 0;
         return await JsonSerializer.DeserializeAsync<JsonElement>(http.Response.Body);
+    }
+
+    [Fact]
+    public async Task ReadOnlyGrowthReportDoesNotEnableAutomation()
+    {
+        var token = await Issue(false);
+        var report = await Rpc(token,"tools/call",new { name = "tuesday_growth_report", arguments = new {} });
+        Assert.Contains("No active campaign",report.ToString());
+        await using var db = CreateDbContext();
+        Assert.Empty(db.IntegrationSettings);
+        Assert.Empty(db.Set<Delivery>());
     }
 
     [Fact]

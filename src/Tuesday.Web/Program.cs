@@ -56,6 +56,8 @@ builder.Services.AddScoped<KnowledgeImports>();
 builder.Services.AddHostedService<KnowledgeWorker>();
 builder.Services.AddScoped<ProductLaunches>();
 builder.Services.AddHostedService<LaunchWorker>();
+builder.Services.AddScoped<GrowthDesk>();
+builder.Services.AddHostedService<GrowthWorker>();
 builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
 builder.Services.AddHostedService<FollowWorker>();

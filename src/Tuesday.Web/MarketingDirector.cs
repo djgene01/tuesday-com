@@ -89,6 +89,8 @@ public static class MarketingDirector
         string proposed, bool image, CancellationToken ct)
     {
         if (!desk.Team || !MarketingDesk.DeliveryChannels.Contains(channel)) return (null,"Campaign unavailable.");
+        if (!await ProductLaunches.SourceCurrent(db,campaignId))
+            return (null,"The product feature needs review before preparing follow-up content.");
         var plan = await PlanAsync(db,campaignId);
         var idea = plan?.Ideas.SingleOrDefault(x => x.Channel == channel);
         if (plan == null || plan.Revision != revision || idea?.PublishAt == null || idea.PublishAt != proposed)
@@ -108,7 +110,7 @@ public static class MarketingDirector
         catch (Exception) when (!ct.IsCancellationRequested)
         { return (null,"Hermes could not prepare a caption. Check the Social Media Manager model and connection."); }
         var check = await PlanAsync(db,campaignId);
-        if (check?.Revision != revision || check.Ideas.Single(x => x.Channel == channel) != idea)
+        if (!await ProductLaunches.SourceCurrent(db,campaignId) || check?.Revision != revision || check.Ideas.Single(x => x.Channel == channel) != idea)
             return (null,"Campaign or timing changed while drafting. Refresh the plan.");
         var date = DateTime.ParseExact(proposed,"yyyy-MM-dd'T'HH:mm",System.Globalization.CultureInfo.InvariantCulture);
         var draft = new Creative { CampaignId = campaignId, Channel = channel, Day = DateOnly.FromDateTime(date),
