@@ -57,3 +57,9 @@ A failed job requires an explicit retry. If the worker is interrupted for 15 min
 ## Deployment
 
 Apply the BusinessKnowledge migration on PostgreSQL. Single-host SQLite adds the table and index during startup. No sample entries or partner grants are created.
+
+## Files and delegation
+
+Admins can attach up to five documents to an entry, 5 MiB each and 10 MiB combined. Supported types include PDF, DOCX, XLSX, PPTX and UTF-8 TXT, CSV or Markdown. Use trusted files. Type validation does not include malware scanning. Files inherit entry visibility. Approving an entry for a partner exposes the attachments to that partner. Files are excluded from Hermes prompts. `tuesday_knowledge_files` lists metadata and signed-in portal download links.
+
+In **Account → Tokens → Knowledge approval**, choose one management token. Leave approval disabled, allow internal text only or allow text and Hermes references. A delegated agent may approve its own proposals. Inspect the exact draft and source before calling `tuesday_approve_knowledge` with id, revision and confirm set to true. Enabling agent_use also requires the References grant. Stale sources, files, images and partner access require a human decision. Revocation stops future approvals. Archive existing entries to withdraw them.

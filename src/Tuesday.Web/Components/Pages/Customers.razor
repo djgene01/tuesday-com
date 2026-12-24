@@ -1,0 +1,152 @@
+@page "/customers"
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Persistence
+@using Tuesday.Infrastructure.Queries
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject TuesdayDbContext Db
+@inject CustomerDesk Desk
+@inject NavigationManager Nav
+
+<PageTitle>Customer success · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>REVENUE · ZAR</small><h1>Customer success</h1></div>
+        <div class="actions"><a class="outline" href="/crm">CRM</a><a class="primary" href="/customers?add=true">＋ Subscription</a></div>
+    </header>
+    @if (error != null) { <article role="alert">@error</article> }
+    @if (report is { } r)
+    {
+        <div class="metrics">
+            <article><p>Monthly recurring revenue</p><strong>@("R" + r.Mrr.ToString("N2"))</strong><p>Annualised · @("R" + r.Arr.ToString("N2"))</p></article>
+            <article><p>Paying companies</p><strong>@r.Paying</strong><p>Based on recorded active subscriptions</p></article>
+            <article><p>Renewals</p><strong>@r.Renewing</strong><p>Overdue or due in 30 days</p></article>
+            <article><p>At risk</p><strong>@r.AtRisk</strong><p>Overdue or quiet for 45 days</p></article>
+        </div>
+        @if (Add || Plan != null || Company != null)
+        {
+            <p><a href="/customers">← All customers</a></p>
+            <div class="split">
+                <article>
+                    <h2>@(Plan == null ? "New subscription" : "Edit subscription")</h2>
+                    @if (companies.Count == 0) { <a href="/crm">Create a company in CRM first →</a> }
+                    else if (input is { } f)
+                    {
+                        <EditForm Model="model" method="post" FormName="subscription" OnSubmit="Save">
+                            <input type="hidden" name="revision" value="@f.Revision" />
+                            <label>Company<select name="company" required>
+                                <option value="">Select company</option>
+                                @foreach (var c in companies.Where(c => Plan == null || c.Key == f.CompanyId))
+                                { <option value="@c.Key" selected="@(f.CompanyId == c.Key)">@c.Value</option> }
+                            </select></label>
+                            <label>Product<input required maxlength="100" name="product" value="@f.Product" /></label>
+                            <label>Full cycle price in rand<input required type="number" min="0.01" step="0.01" name="amount" value="@f.Amount.ToString(CultureInfo.InvariantCulture)" /></label>
+                            <label>Billing cycle<select name="cycle">
+                                @foreach (var v in new[] { "Monthly","Annual" })
+                                { <option selected="@(f.Cycle == v)">@v</option> }
+                            </select></label>
+                            <label>Started<input type="date" required name="start" value="@Date(f.Start)" /></label>
+                            <label>Next renewal<input type="date" required name="renewal" value="@Date(f.Renewal)" /></label>
+                            <label>Status<select name="status">
+                                @foreach (var v in new[] { "Active","PastDue","Cancelled" })
+                                { <option value="@v" selected="@(f.Status == v)">@(v == "PastDue" ? "Payment overdue" : v)</option> }
+                            </select></label>
+                            <label>Acquisition campaign<select name="campaign">
+                                <option value="">Unattributed</option>
+                                @foreach (var c in campaigns)
+                                { <option value="@c.Key" selected="@(c.Key == f.CampaignId)">@c.Value</option> }
+                            </select></label>
+                            <p>Check the source against the original deal. When renewed, update the renewal date and mark active. This records revenue without charging the customer.</p>
+                            <button class="primary">Save subscription</button>
+                        </EditForm>
+                    }
+                </article>
+                <article>
+                    <h2>Interaction history</h2>
+                    @if (input != null && companies.TryGetValue(input.CompanyId,out var company))
+                    {
+                        <p>@company · <a href="/crm?company=@input.CompanyId">Log a call, meeting or note →</a></p>
+                        @if (history.Length == 0) { <p>No interactions recorded yet.</p> }
+                        @foreach (var ev in history)
+                        {
+                            <hr /><small>@ev.When.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy HH:mm") SAST · @ev.Kind</small>
+                            <p>@ev.Description</p>
+                        }
+                    }
+                    else { <p>Open an existing subscription or select a customer below for their timeline.</p> }
+                </article>
+            </div>
+        }
+        <div class="split">
+            <article>
+                <h2>Health &amp; renewals</h2>
+                <p>Only current active plans contribute to recurring revenue. Annual amounts are divided by twelve.</p>
+                @if (r.Plans.Length == 0) { <a href="/customers?add=true">Record your first subscription →</a> }
+                @foreach (var x in r.Plans)
+                {
+                    <hr />
+                    <div class="actions"><a href="/customers?plan=@x.Plan.Id"><strong>@x.Company · @x.Plan.Product</strong></a><span>@x.Health</span></div>
+                    <p>@("R" + x.Plan.Amount.ToString("N2")) · @x.Plan.Cycle · @x.Reason<br />Last logged interaction · @(x.LastContact?.ToString("dd MMM yyyy") ?? "None")</p>
+                }
+            </article>
+            <article>
+                <h2>Paying customers by campaign</h2>
+                <p>Each subscription credits one campaign. A company may have plans from multiple campaigns.</p>
+                @foreach (var source in r.Sources)
+                {
+                    <strong>@source.Name</strong><p>@source.Customers paying · @("R" + source.Mrr.ToString("N2")) monthly</p>
+                }
+                <h2>Start from a won deal</h2>
+                <p>Choose a recent win to carry its company and campaign into a new plan. Check for an existing subscription first.</p>
+                @foreach (var deal in wins)
+                { <p><a href="/customers?company=@deal.CompanyId&amp;source=@deal.CampaignId">@companies.GetValueOrDefault(deal.CompanyId) · @deal.Name →</a></p> }
+            </article>
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public Guid? Plan { get; set; }
+    [SupplyParameterFromQuery] public Guid? Company { get; set; }
+    [SupplyParameterFromQuery] public Guid? Source { get; set; }
+    [SupplyParameterFromQuery] public bool Add { get; set; }
+    private readonly object model = new();
+    private CustomerReport? report;
+    private CustomerPlan? input;
+    private CustomerEvent[] history = [];
+    private Dictionary<Guid,string> companies = [], campaigns = [];
+    private List<Deal> wins = [];
+    private string? error;
+    private static string Date(DateOnly d) => d.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Http.RequestAborted;
+        report = await Desk.Report(ct);
+        companies = await Db.Set<Tuesday.Domain.Workspaces.Company>().AsNoTracking().OrderBy(c => c.Name).ToDictionaryAsync(c => c.Id,c => c.Name,ct);
+        campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(c => c.Start).ToDictionaryAsync(c => c.Id,c => c.Name,ct);
+        wins = await Db.Set<Deal>().AsNoTracking().Where(x => x.Stage == SalesStage.Won)
+            .OrderByDescending(x => x.Closed).Take(15).ToListAsync(ct);
+        input = Plan != null ? report.Plans.SingleOrDefault(x => x.Plan.Id == Plan)?.Plan :
+            new CustomerPlan(Guid.Empty,Company ?? Guid.Empty,"",0,"Monthly",SalesBook.Today,SalesBook.Today.AddMonths(1),"Active",Source,0);
+        if (input == null) error = "Subscription unavailable.";
+        else if (input.CompanyId != Guid.Empty) history = await Desk.History(input.CompanyId,ct);
+    }
+
+    private async Task Save()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        string Field(string key) => form[key].ToString().Trim();
+        if (!Guid.TryParse(Field("company"),out var company) || !int.TryParse(Field("revision"),out var revision) ||
+            !decimal.TryParse(Field("amount"),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var amount) ||
+            !DateOnly.TryParseExact(Field("start"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var start) ||
+            !DateOnly.TryParseExact(Field("renewal"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var renewal) ||
+            Field("campaign") != "" && !Guid.TryParse(Field("campaign"),out _))
+        { error = "Check company, amount, dates and campaign."; return; }
+        error = await Desk.Save(new(Plan ?? Guid.Empty,company,Field("product"),amount,Field("cycle"),start,renewal,
+            Field("status"),Guid.TryParse(Field("campaign"),out var campaign) ? campaign : null,revision),Http.RequestAborted);
+        if (error == null) Nav.NavigateTo("/customers");
+    }
+}

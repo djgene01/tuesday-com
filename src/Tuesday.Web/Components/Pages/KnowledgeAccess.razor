@@ -1,0 +1,94 @@
+@page "/integrations/knowledge-access"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Application.Tenancy
+@using Tuesday.Infrastructure.Automations
+@using Tuesday.Infrastructure.Persistence
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject ITenantContext Tenant
+@inject ApiTokenService Tokens
+@inject TuesdayDbContext Db
+@inject NavigationManager Nav
+
+<PageTitle>Knowledge approval · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>INTEGRATIONS · MCP</small><h1>Knowledge approval</h1></div>
+        <a class="outline" href="/account/tokens?setup=mcp">Manage tokens</a>
+    </header>
+    @if (error != null) { <article role="alert">@error</article> }
+    else if (Saved) { <p role="status">Knowledge permissions saved.</p> }
+    <div class="split">
+        <article>
+            <h2>Your management tokens</h2>
+            <p>Each token starts with approval disabled. Every client sharing a token has the same permissions.</p>
+            @foreach (var row in rows)
+            {
+                <p><a href="/integrations/knowledge-access?id=@row.Id">@row.Name · @row.Prefix… @(row.Id == selected?.Id ? "✓" : "")</a></p>
+            }
+            @if (selected != null)
+            {
+                <EditForm Model="form" FormName="knowledge-access" method="post" OnSubmit="Save">
+                    <input type="hidden" name="revision" value="@revision" />
+                    <input type="hidden" name="token" value="@selected.Id" />
+                    <label>@selected.Name<select name="level">
+                        <option value="Off" selected="@(level == KnowledgeGrant.Off)">Approval disabled</option>
+                        <option value="Internal" selected="@(level == KnowledgeGrant.Internal)">Approve internal text only</option>
+                        <option value="References" selected="@(level == KnowledgeGrant.References)">Approve text and allow Hermes references</option>
+                    </select></label>
+                    <p>A delegated agent can approve its own text drafts. Hermes access requires a separate choice on each approval. Images, files and partner sharing require human review.</p>
+                    <p>Disabling approval stops future approvals. Review existing entries in the Knowledge Hub to withdraw them.</p>
+                    <button class="primary">Save permissions</button>
+                </EditForm>
+            }
+            else { <p>Choose a management token or create one in Manage tokens.</p> }
+        </article>
+        <article>
+            <h2>Recent approvals and permissions</h2>
+            @if (activity.Count == 0) { <p>No changes yet.</p> }
+            @foreach (var entry in activity)
+            {
+                <p>@entry.CreatedAt.ToString("dd MMM HH:mm") UTC · @entry.Detail
+                    @if (entry.EntityType == "KnowledgeEntry") { <a href="/knowledge?id=@entry.EntityId">Review entry →</a> }
+                    else { <span> · Token @entry.EntityId</span> }
+                </p>
+            }
+        </article>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private readonly object form = new();
+    private List<ApiTokenRow> rows = [];
+    private List<Tuesday.Domain.Auditing.AuditEntry> activity = [];
+    private ApiTokenRow? selected;
+    private KnowledgeGrant level;
+    private int revision;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        rows = (await Tokens.ListAsync(Tenant.UserId!.Value)).Where(t => t.IsActive && t.Prefix.StartsWith("tmw_", StringComparison.Ordinal)).ToList();
+        selected = Id == null ? rows.FirstOrDefault() : rows.Find(x => x.Id == Id);
+        if (selected != null) (level,revision) = await new KnowledgeDelegation(Db,Tenant).Read(selected.Id);
+        activity = await Db.AuditEntries.AsNoTracking().Where(x => x.Action == "knowledge.policy" || x.Action == "mcp.knowledge_approval")
+            .OrderByDescending(x => x.CreatedAt).Take(15).ToListAsync();
+    }
+
+    private async Task Save()
+    {
+        var data = await Http.Request.ReadFormAsync();
+        error = "Settings changed or unavailable. Refresh before saving.";
+        if (selected == null || data["token"] != selected.Id.ToString() || !int.TryParse(data["revision"],out var expected) ||
+            !Enum.TryParse<KnowledgeGrant>(data["level"],out var choice)) return;
+        try
+        {
+            if (await new KnowledgeDelegation(Db,Tenant).Save(selected.Id,expected,choice))
+                Nav.NavigateTo("/integrations/knowledge-access?id=" + selected.Id + "&saved=true");
+        }
+        catch (DbUpdateException) { error = "Refresh and check the current permission before retrying."; }
+    }
+}

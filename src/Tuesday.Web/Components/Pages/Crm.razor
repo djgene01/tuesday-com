@@ -44,6 +44,8 @@
                     {
                         <a class="person" href="/sales?id=@deal.Id"><strong>@deal.Name</strong>@deal.Stage · @("R" + deal.Value.ToString("N2", System.Globalization.CultureInfo.InvariantCulture))</a>
                     }
+                    @if (Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin)
+                    { <a href="/customers?company=@company.Id">Subscriptions &amp; history →</a> }
                     <a href="/sales?view=new&company=@company.Id">＋ New deal</a>
                 </article>
                 <article>

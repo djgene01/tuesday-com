@@ -57,6 +57,7 @@ builder.Services.AddHostedService<KnowledgeWorker>();
 builder.Services.AddScoped<ProductLaunches>();
 builder.Services.AddHostedService<LaunchWorker>();
 builder.Services.AddScoped<GrowthDesk>();
+builder.Services.AddScoped<CustomerDesk>();
 builder.Services.AddHostedService<GrowthWorker>();
 builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
@@ -578,7 +579,8 @@ app.Use(async (context, next) =>
 app.MapOpenApi();
 app.MapPost("/api/v1/mcp", Tuesday.Web.Mcp.MainAgent.HandleAsync)
     .RequireRateLimiting("api").ExcludeFromDescription();
-app.MapGet("/api/v1/mcp", () => Results.StatusCode(405)).ExcludeFromDescription();
+app.MapGet("/api/v1/mcp", Tuesday.Web.Mcp.MainAgent.HandleAsync)
+    .RequireRateLimiting("api").ExcludeFromDescription();
 
 app.MapGet("/api/v1/boards", async (
     HttpContext http,
@@ -917,6 +919,15 @@ app.MapGet("/marketing/images/{id:guid}", async (Guid id, HttpContext http, Visu
     var filename = http.Request.Query.ContainsKey("download") ? $"tuesday-{id:N}." + (image.Mime == "image/png" ? "png" : "jpg") : null;
     return Results.File(image.Bytes, image.Mime, filename);
 }).RequireAuthorization("capability:ManageTenant").ExcludeFromDescription();
+
+app.MapGet("/knowledge/files/{entryId:guid}/{fileId:guid}", async (Guid entryId, Guid fileId,
+    HttpContext http, Tuesday.Web.KnowledgeDesk desk) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var file = await desk.DownloadAsync(entryId,fileId);
+    return file == null ? Results.NotFound() : Results.File(file.Bytes,"application/octet-stream",file.Name);
+}).RequireAuthorization("capability:ViewWorkspace").ExcludeFromDescription();
 
 app.MapGet("/knowledge/assets/{id:guid}", async (Guid id, HttpContext http, Tuesday.Web.KnowledgeDesk desk) =>
 {

@@ -45,6 +45,24 @@
                         </div>
                     </article>
                     <article>
+                        @if (Library.Admin || attachments.Length > 0)
+                        {
+                            <h2>Attachments</h2>
+                            @foreach (var document in attachments)
+                            {
+                                <p><a href="/knowledge/files/@item.Id/@document.Id" download data-enhance-nav="false">@document.Name · @Size(document)</a></p>
+                                @if (Library.Admin)
+                                {
+                                    <label><input type="checkbox" name="deleteFile" value="@document.Id" /> Remove @document.Name</label>
+                                }
+                            }
+                            @if (Library.Admin)
+                            {
+                                <label>Add files<input type="file" multiple name="documents" accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md" /></label>
+                                <p>PDF, DOCX, XLSX, PPTX, CSV, TXT or MD. Up to five files, 5 MB each and 10 MB total. Save or approve to apply changes.</p>
+                                <p>Files are visible to your team and any partner you share this entry with on approval. Only the entry text goes to Hermes. Upload trusted documents only.</p>
+                            }
+                        }
                         <h2>Brand asset</h2>
                         @if (Library.Admin && item.State == KnowledgeState.Approved && item.Kind is "Brand" or "Asset")
                         {
@@ -95,6 +113,14 @@
                 <small>@item.Kind · @item.Product</small><h2>@item.Title</h2>
                 @if (item.Price != null) { <b>@Price(item)</b> }
                 <div class="copy">@item.Body</div>
+                @if (attachments.Length > 0)
+                {
+                    <h3>Attachments</h3>
+                    @foreach (var document in attachments)
+                    {
+                        <p><a href="/knowledge/files/@item.Id/@document.Id" download data-enhance-nav="false">@document.Name · @Size(document)</a></p>
+                    }
+                }
                 @if (item.Source != "") { <p>Source · @item.Source</p> }
                 @if (item.Mime != "")
                 {
@@ -166,6 +192,8 @@
     private readonly object model = new();
     private bool editing => Id != null || Lesson != null || View == "new";
     private KnowledgeEntry? entry;
+    private KnowledgeFile[] attachments = [];
+    private static string Size(KnowledgeFile file) => $"{Math.Ceiling(file.Size / 1024m):N0} KB";
     private string? error;
     private int page => Math.Clamp(Page ?? 1,1,100000);
     private KnowledgeState state;
@@ -181,6 +209,7 @@
             entry = Id != null ? await Library.Visible.SingleOrDefaultAsync(x => x.Id == Id) :
                 !Library.Team ? null : Lesson != null ? await Library.LessonAsync(Lesson.Value) : new KnowledgeEntry { Kind = "Company" };
             if (entry == null) error = "Entry unavailable.";
+            if (entry != null && Id != null) attachments = await Library.FilesAsync(entry.Id);
             if (Library.Admin) partners = await Partners.CompaniesAsync();
             return;
         }
@@ -222,8 +251,26 @@
         }
         try
         {
+            var documents = form.Files.GetFiles("documents").Where(x => x.FileName.Length > 0).ToArray();
+            var deletions = form["deleteFile"].Select(x => Guid.TryParse(x,out var key) ? key : Guid.Empty).ToArray();
+            KnowledgeFileChanges? changes = null;
+            if (documents.Length + deletions.Length > 0)
+            {
+                if (!Library.Admin || documents.Length > KnowledgeDesk.MaxFiles ||
+                    documents.Any(x => x.Length is 0 or > KnowledgeDesk.MaxFileSize) ||
+                    documents.Sum(x => x.Length) > KnowledgeDesk.MaxTotalSize)
+                { error = "Choose up to five non-empty files, up to 5 MB each and 10 MB total."; return; }
+                List<KnowledgeUpload> uploads = [];
+                foreach (var document in documents)
+                {
+                    using var data = new MemoryStream();
+                    await document.CopyToAsync(data,Http.RequestAborted);
+                    uploads.Add(new(document.FileName,data.ToArray()));
+                }
+                changes = new(uploads.ToArray(),deletions);
+            }
             var launch = Field("action") == "approve" && form.ContainsKey("launch");
-            var result = await Library.SaveAsync(Id,input,Field("action"),buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"),launch:launch,visual:form.ContainsKey("visual"));
+            var result = await Library.SaveAsync(Id,input,Field("action"),buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"),launch:launch,visual:form.ContainsKey("visual"),files:changes);
             if (result.Error == null) Nav.NavigateTo(launch ? ProductLaunches.Link : "/knowledge?view=" + (Field("action") switch { "draft"=>"Draft","archive"=>"Archived", _=>"Approved" }));
             else error = result.Error;
         }

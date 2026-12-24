@@ -9,6 +9,25 @@ public sealed partial class MainAgent
 {
     private void SalesTools()
     {
+        Add("customer_revenue", "Read subscription MRR, ARR, health, renewals, and paying customer attribution in ZAR. Figures are recurring run rates, not received payments. Optional company_id filters plans only.",false,async a =>
+        {
+            var report = await Get<CustomerDesk>().Report(ct);
+            var id = a.Optional("company_id");
+            return new { report.Mrr,report.Arr,report.Paying,report.Renewing,report.AtRisk,report.Sources,
+                plans = a.Page(report.Plans.Where(x => id == null || x.Plan.CompanyId == id).Skip(a.Skip).Take(a.Limit+1)) };
+        },Id("company_id",false),Take,Offset);
+        Add("customer_history","Read up to 100 recent interactions, deal events, accepted deal deliveries and subscription changes for a CRM company.",false,
+            async a => a.Page((await Get<CustomerDesk>().History(a.Key("company_id"),ct)).Skip(a.Skip).Take(a.Limit+1)),Id("company_id"),Take,Offset);
+        Add("save_subscription","Record a verified subscription. Check customer_revenue first. Use revision 0 without id to create. For updates supply the full plan including campaign_id to retain attribution. Amount is ZAR per cycle. Does not charge customers.",true,async a =>
+        {
+            var desk = Get<CustomerDesk>();
+            Saved(await desk.Save(new CustomerPlan(a.Optional("id") ?? Guid.Empty,a.Key("company_id"),a.Text("product"),
+                a.Amount("amount")!.Value,a.Text("cycle"),a.Day("start")!.Value,a.Day("renewal")!.Value,
+                a.Text("status"),a.Optional("campaign_id"),a.Int("revision")),ct));
+            return new { id = desk.SavedId,revision = a.Int("revision")+1 };
+        },Id("id",false),Revision,Id("company_id"),S("product",100,true),Money("amount") with { Required = true },
+            Choice("cycle",["Monthly","Annual"],true),Date("start") with { Required = true },Date("renewal") with { Required = true },
+            Choice("status",["Active","PastDue","Cancelled"],true),Id("campaign_id",false));
         Add("sales_director", "Rank open opportunities by urgency and explain qualification, inactivity and suggested follow-up dates in SAST. Includes cumulative 30/60/90-day forecast and linked campaign results in ZAR. Use save_deal with current revision to set an authorised date.", false, async a =>
         {
             var report = await SalesDirector.Report(db);

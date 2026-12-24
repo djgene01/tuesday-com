@@ -11,7 +11,7 @@ namespace Tuesday.Web;
 public sealed record KnowledgeFact(string Kind, string Product, string Title, string Body, decimal? PriceZar,
     string Unit, string Source, DateTimeOffset Updated);
 
-public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
+public sealed partial class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
 {
     public static readonly string[] Kinds = ["Company","Product","Pricing","Feature","Brand","Asset","Competitor","Persona","Lesson","Benefit","Campaign idea"];
     public bool Admin => tenant.IsResolved && tenant.Role == TenantRole.Admin;
@@ -45,11 +45,14 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
     }
 
     public async Task<(Guid? Id, string? Error)> SaveAsync(Guid? id, KnowledgeEntry input,
-        string action, byte[]? image = null, bool remove = false, bool proposal = false, bool launch = false, bool visual = false)
+        string action, byte[]? image = null, bool remove = false, bool proposal = false, bool launch = false, bool visual = false,
+        KnowledgeFileChanges? files = null)
     {
         if (!Team || tenant.UserId is not Guid user || tenant.TenantId is not Guid company ||
             action is not ("draft" or "approve" or "archive") || (!Admin || proposal) && action != "draft")
             return (null,"Access denied.");
+        if (files != null && (!Admin || proposal || action == "archive"))
+            return (null,"Only administrators can edit files while saving or approving an entry.");
         if (launch && (action != "approve" || !Admin || !input.AgentUse || input.Kind != "Feature" ||
             string.IsNullOrWhiteSpace(input.Product) || id != null && (await ProductLaunches.Stale(db,default)).Contains(id.Value)))
             return (null,"Choose a current feature, enter the product and enable Hermes references before starting a launch.");
@@ -87,6 +90,8 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
             if (remove) { entry.Mime = ""; entry.Bytes = null; }
             if (input.Kind == "Asset" && entry.Bytes == null && action == "approve")
                 return (null,"Attach a brand image before approving this asset.");
+            if (files != null && await StageFiles(entry.Id,files) is string fileError)
+                return (null,fileError);
             entry.Kind = input.Kind;
             entry.Title = input.Title.Trim();
             entry.Product = input.Product.Trim();
@@ -103,7 +108,7 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
         if (id == null) db.Add(entry);
         if (launch) ProductLaunches.Enqueue(db,entry,user,visual);
         db.Add(AuditEntry.Record(company,user,"knowledge." + action,"KnowledgeEntry",entry.Id.ToString(),
-            $"revision={entry.Revision}, agent={entry.AgentUse}, partner={entry.PartnerId}"));
+            $"revision={entry.Revision}, agent={entry.AgentUse}, partner={entry.PartnerId}, filesAdded={files?.Uploads.Length ?? 0}, filesRemoved={files?.Deletions.Length ?? 0}"));
         await db.SaveChangesAsync();
         return (entry.Id,null);
     }

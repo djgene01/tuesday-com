@@ -44,7 +44,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
-            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
+            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<CustomerDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -59,6 +59,56 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         if (expected != 200) return default;
         http.Response.Body.Position = 0;
         return await JsonSerializer.DeserializeAsync<JsonElement>(http.Response.Body);
+    }
+
+    [Fact]
+    public async Task CatalogueTracksVersionAndTokenScope()
+    {
+        var read = await Issue(false);
+        var init = (await Rpc(read,"initialize",new {})).GetProperty("result");
+        Assert.True(init.GetProperty("capabilities").GetProperty("tools").GetProperty("listChanged").GetBoolean());
+        var first = (await Rpc(read,"tools/list",new {})).GetProperty("result");
+        Assert.Equal(init.GetProperty("serverInfo").GetProperty("version").GetString(),
+            first.GetProperty("_meta").GetProperty("version").GetString());
+        Assert.Equal(30,first.GetProperty("tools").GetArrayLength());
+        Assert.Contains("tuesday_knowledge_files",first.ToString());
+        Assert.DoesNotContain("tuesday_approve_knowledge",first.ToString());
+        var manage = (await Rpc(await Tokens.IssueMcpAsync(company,owner,"Manage",true),"tools/list",new {})).GetProperty("result");
+        Assert.Contains("tuesday_approve_knowledge",manage.ToString());
+        Assert.Equal(61,manage.GetProperty("tools").GetArrayLength());
+        Assert.Contains("tuesday_save_subscription",manage.ToString());
+        Assert.NotEqual(first.GetProperty("_meta").GetProperty("catalog").GetString(),
+            manage.GetProperty("_meta").GetProperty("catalog").GetString());
+    }
+
+    [Fact]
+    public async Task CatalogueStreamInvalidatesOnlyChangedVersions()
+    {
+        var token = await Issue(false);
+        using var host = new Microsoft.Extensions.Hosting.HostBuilder().Build();
+        await using var provider = new ServiceCollection().AddLogging().AddScoped(_ => CreateDbContext())
+            .AddSingleton(host.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>())
+            .BuildServiceProvider();
+        async Task<(string,string)> Stream(string last)
+        {
+            var http = new DefaultHttpContext { RequestServices = provider };
+            http.Request.Method = "GET";
+            http.Request.Headers.Authorization = "Bearer " + token;
+            http.Request.Headers.Accept = "text/event-stream";
+            http.Request.Headers["Last-Event-ID"] = last;
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            http.RequestAborted = stop.Token;
+            using var body = new MemoryStream();
+            http.Response.Body = body;
+            var running = MainAgent.HandleAsync(http,Tokens,tenant);
+            for (int n=0; n<150 && body.Length==0 && !running.IsCompleted; n++) await Task.Delay(20);
+            await stop.CancelAsync();
+            await running;
+            return (http.Response.Headers["X-Tuesday-Catalog"].ToString(),System.Text.Encoding.UTF8.GetString(body.ToArray()));
+        }
+        var (catalog,initial) = await Stream("old");
+        Assert.Contains("notifications/tools/list_changed",initial);
+        Assert.DoesNotContain("notifications/tools/list_changed",(await Stream(catalog)).Item2);
     }
 
     [Fact]

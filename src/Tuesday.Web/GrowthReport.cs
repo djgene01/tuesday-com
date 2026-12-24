@@ -88,9 +88,10 @@ public static class GrowthAnalysis
         if (!campaigns.Any(x => x.End >= today))
             opportunities.Add(new("Marketing","No active campaign","Choose an approved feature for the next launch.",
                 "/marketing/launches"));
-        var brief = $"{sales.Open} open deals worth R{sales.Pipeline:N0}. {sales.Due} follow-ups due, " +
+        var risks = await CustomerDesk.Risks(db,ct);
+        var brief = $"{risks.Length} customer alerts. {sales.Open} open deals worth R{sales.Pipeline:N0}. {sales.Due} follow-ups due, " +
             $"{sales.Stalled} stalled deals. {declines.Count} material declines across {comparable} comparable channel trends. " +
             $"{tracking.Count} tracking checks.";
-        return new(today,brief,declines.Concat(deals).Concat(opportunities).Concat(tracking).ToArray());
+        return new(today,brief,risks.Concat(declines).Concat(deals).Concat(opportunities).Concat(tracking).ToArray());
     }
 }

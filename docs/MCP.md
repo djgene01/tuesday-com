@@ -46,7 +46,7 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 27 read-only tools or 56 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 30 read-only tools or 61 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
@@ -55,8 +55,9 @@ The server advertises 27 read-only tools or 56 tools with management access. Pre
 | Drafts | `list_runs`, `get_run` | `dismiss_run` |
 | Boards | `list_boards`, `list_items`, `list_updates` | `create_board`, `create_item`, `set_cell`, `post_update` |
 | CRM | `list_companies` | `save_company`, `add_contact`, `log_interaction` |
+| Customer success | `customer_revenue`, `customer_history` | `save_subscription` |
 | Sales | `list_deals`, `sales_director` | `save_deal`, `draft_sales_email` |
-| Knowledge | `list_knowledge`, `get_knowledge_asset`, `list_knowledge_sources` | `propose_knowledge`, `import_knowledge` |
+| Knowledge | `list_knowledge`, `get_knowledge_asset`, `list_knowledge_sources`, `knowledge_files` | `approve_knowledge`, `propose_knowledge`, `import_knowledge` |
 | Marketing | `list_campaigns`, `list_content`, `campaign_performance`, `director_plan`, `list_launches`, `growth_report` | `prepare_launch`, `prepare_followup`, `record_performance`, `save_campaign`, `save_content`, `request_review`, `approve_content` |
 | Private Codex artwork | `list_images`, `get_image` | `generate_image` |
 | Partners | `list_partners` | `save_partner` |
@@ -122,7 +123,7 @@ Inspect `tuesday_list_outbox` for the matching creative ID, source revision and 
 - There is no tool to read provider credentials, sign in to ChatGPT, grant access, change membership, send a delivery or approve a draft. Outbound work stops at the review queue. Partner spaces can be created or renamed. Use the portal for invitations and sharing. MCP board edits are limited to internal boards without guest grants.
 - Each write attempt records the actor, tool and displayed token prefix in the audit log. Check `isError` before using results. Read the latest revision after conflicts. Check the current state after timeouts before repeating writes, especially creates and paid runs.
 - A 401 means the bearer is missing, invalid or revoked. A 403 can mean the user lost admin rights or a browser Origin or query string was supplied. Use a server-side client with a plain endpoint URL. A 429 means the API rate or daily budget was reached.
-- Transport is stateless JSON-RPC over POST. Supported protocol revisions are 2025-11-25, 2025-06-18 and 2025-03-26. Notifications return 202. GET returns 405 because there is no event stream. The request limit is 64 KiB.
+- Transport is stateless JSON-RPC over POST. Supported protocol revisions are 2025-11-25, 2025-06-18 and 2025-03-26. Notifications return 202. Authenticated GET with Accept text/event-stream opens a catalogue notification stream. The request limit is 64 KiB.
 
 ## Local stdio bridge and compatibility
 
@@ -175,7 +176,7 @@ Use `tuesday_list_knowledge` with optional query, product, kind and state. The d
 
 Use `tuesday_get_knowledge_asset` with an approved entry id for image content. Pass the entry id as knowledge_id to `tuesday_save_content` to copy it into a draft. Choose one image source. Check usage rights and review the result before requesting approval.
 
-A management token can use `tuesday_propose_knowledge` with title, kind and body. Include source and product where applicable. Pricing requires price_zar and unit. Check for duplicates first. Proposals are internal drafts. Approval, partner access and inclusion in Hermes prompts require an admin in the [Knowledge Hub](knowledge.md).
+A management token can use `tuesday_propose_knowledge` with title, kind and body. Include source and product where applicable. Pricing requires price_zar and unit. Check for duplicates first. Proposals are internal drafts. See [approval delegation](knowledge.md#files-and-delegation) for internal text. Partner sharing always requires portal review.
 
 ## Growth Director
 
@@ -188,3 +189,11 @@ Use `tuesday_growth_report` for the current executive summary, findings, recomme
 3. Use the campaign ID with `tuesday_list_content` and read each draft. Check the private visual with `tuesday_list_images` and attach the selected Ready image using `tuesday_save_content` before review.
 4. Follow the existing approval, outbox and delegated scheduling workflow for each social post. Launch preparation grants no publication rights. The email is a draft with no recipients.
 5. Check `tuesday_campaign_performance` and `tuesday_director_plan` after daily data arrives. Only use comparable channel measurements. Link deals to the launch campaign for sales reporting.
+
+## Catalogue refresh
+
+Tuesday 0.10.0 advertises tools.listChanged. After connecting to the authenticated GET stream, listen for `notifications/tools/list_changed` and request `tools/list` again. Tuesday sends the current catalogue fingerprint as the event ID. Send Last-Event-ID on reconnect to avoid redundant notifications. The stream closes after ten minutes or during deployment. Reconnect with the same bearer token. A stream carries catalogue signals only.
+
+A client without streaming support can compare the X-Tuesday-Catalog header or the catalogue returned by `tuesday_overview` against its cached value. On a change, replace the cached schemas with a fresh tools/list result. Start a new session if the client fixes the tool list at session creation. Do not reuse catalogues across credentials.
+
+Use `tuesday_customer_revenue` to identify plans and revisions before changing a subscription. `tuesday_save_subscription` expects the complete subscription including its campaign attribution. Use `tuesday_customer_history` for the timeline and `tuesday_log_interaction` to record a real contact.

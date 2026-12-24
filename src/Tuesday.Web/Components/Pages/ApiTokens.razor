@@ -141,6 +141,10 @@
                             <span class="ui-pill ui-pill-neutral">@(row.Prefix.StartsWith("tmw_", StringComparison.Ordinal) ? "MCP · Manage" : "MCP · Read only")</span>
                         }
                         <code class="text-xs text-ink-soft">@row.Prefix…</code>
+                        @if (Tenant.Role == TenantRole.Admin && row.IsActive && row.Prefix.StartsWith("tmw_", StringComparison.Ordinal))
+                        {
+                            <a href="/integrations/knowledge-access?id=@row.Id" data-enhance-nav="false">Knowledge approval</a>
+                        }
                         <span class="ui-pill @(row.IsActive ? "ui-pill-ok" : "ui-pill-neutral")">@(row.IsActive ? "Active" : "Revoked")</span>
                         <span class="text-xs text-ink-soft">Created @row.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</span>
                         @if (row.IsActive)
