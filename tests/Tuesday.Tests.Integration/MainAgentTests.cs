@@ -44,7 +44,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
-            .AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
+            .AddScoped<KnowledgeDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -59,6 +59,23 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         if (expected != 200) return default;
         http.Response.Body.Position = 0;
         return await JsonSerializer.DeserializeAsync<JsonElement>(http.Response.Body);
+    }
+
+    [Fact]
+    public async Task KnowledgeMcpProposalsStayInternalUntilReviewed()
+    {
+        var token = await Issue(true);
+        async Task<JsonElement> Call(string name, object args) => (await Rpc(token,"tools/call",
+            new { name = "tuesday_" + name, arguments = args })).GetProperty("result");
+        var result = await Call("propose_knowledge",new { kind = "Feature", title = "Studio", body = "Example" });
+        var id = result.GetProperty("structuredContent").GetProperty("id").GetGuid();
+        Assert.DoesNotContain("Studio",(await Call("list_knowledge",new {})).ToString());
+        Assert.Contains("Example",(await Call("list_knowledge",new { id, state = "Draft" })).ToString());
+        Assert.True((await Call("get_knowledge_asset",new { id })).GetProperty("isError").GetBoolean());
+        await using var db = CreateDbContext();
+        var entry = await db.Set<KnowledgeEntry>().SingleAsync();
+        Assert.Null(entry.PartnerId);
+        Assert.False(entry.AgentUse);
     }
 
     [Fact]

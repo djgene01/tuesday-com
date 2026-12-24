@@ -243,7 +243,7 @@ public sealed partial class ExpertDesk
         }
 
         var financial = plan.Pipeline || plan.Campaigns;
-        var answer = await hermes.DraftAsync(turn.Expert, turn.Brief, [], default, context, financial);
+        var answer = await hermes.DraftAsync(turn.Expert, turn.Brief, [], default, context, financial, useKnowledge: turn.ParentId == null);
         // Never silently relabel a model-generated amount as rand.
         if (financial && System.Text.RegularExpressions.Regex.IsMatch(answer,
             @"[$€£¥₹]|\b(?:USD|EUR|GBP|AUD|CAD|dollars?|euros?|pounds?)\b",

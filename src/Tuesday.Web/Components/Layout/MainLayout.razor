@@ -28,7 +28,7 @@
                 </a>
 
                 <ul class="m-0 flex w-full list-none justify-around p-0 md:flex-col md:items-center md:justify-start md:gap-1 lg:items-stretch">
-                    @foreach (var link in Links.Where(x => x.Href == "/executive" ? Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin : x.Href is "/marketing" or "/partners" ? Tenant.Role != Tuesday.Domain.Tenancy.TenantRole.Viewer : x.Href is not ("/sales" or "/crm" or "/agents" or "/integrations") || Tenant.Role is Tuesday.Domain.Tenancy.TenantRole.Member or Tuesday.Domain.Tenancy.TenantRole.Admin))
+                    @foreach (var link in Links.Where(x => x.Href == "/executive" ? Tenant.Role == Tuesday.Domain.Tenancy.TenantRole.Admin : x.Href is "/marketing" or "/partners" or "/knowledge" ? Tenant.Role != Tuesday.Domain.Tenancy.TenantRole.Viewer : x.Href is not ("/sales" or "/crm" or "/agents" or "/integrations") || Tenant.Role is Tuesday.Domain.Tenancy.TenantRole.Member or Tuesday.Domain.Tenancy.TenantRole.Admin))
                     {
                         <li class="flex-1 md:flex-none @(link.Href is "/account/tokens" or "/account/security" ? "account-nav" : "")">
                             @{ var badge = link.Href == "/notifications" && _unread > 0; }
@@ -165,6 +165,7 @@
         new("/executive", "Command centre", IconName.Board),
         new("/workspace", "Workspace", IconName.Workspace),
         new("/partners", "Partners", IconName.Users),
+        new("/knowledge", "Knowledge Hub", IconName.Academy),
         new("/marketing", "Marketing", IconName.Calendar),
         new("/sales", "Sales", IconName.Chart),
         new("/crm", "CRM", IconName.Users),

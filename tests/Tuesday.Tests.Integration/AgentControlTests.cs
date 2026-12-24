@@ -32,8 +32,44 @@ public sealed class AgentControlTests : IDisposable
             [$"Hermes:Tenants:{tenant}:ApiKey"] = "fixture"
         }).Build();
         http = new HttpClient(recorder);
-        hermes = new HermesExperts(http, config, caller);
+        hermes = new HermesExperts(http, config, caller, knowledge: new KnowledgeDesk(db,caller));
         desk = new ExpertDesk(db, caller, hermes, new WorkspaceQueries(db));
+    }
+
+    [Fact]
+    public async Task HermesUsesOnlyApprovedReferencesForTheRightProductAndRole()
+    {
+        var library = new KnowledgeDesk(db,caller);
+        caller.Resolve(tenant,owner,TenantRole.Admin);
+        foreach (var name in new[] { "ApprovedFact","DraftFact","ManualFact","OtherProduct" })
+        {
+            var input = new KnowledgeEntry { Kind = "Feature", Title = name, Body = "Feature", AgentUse = name != "ManualFact",
+                Product = name == "OtherProduct" ? "Unrelated" : "Studio" };
+            Assert.Null((await library.SaveAsync(null,input,name == "DraftFact" ? "draft" : "approve")).Error);
+        }
+        await hermes.DraftAsync("Content editor","Write about Studio",[],default);
+        var prompt = Assert.Single(recorder.Calls);
+        Assert.Contains("ApprovedFact",prompt);
+        Assert.DoesNotContain("DraftFact",prompt);
+        Assert.DoesNotContain("OtherProduct",prompt);
+        Assert.DoesNotContain("ManualFact",prompt);
+        await hermes.DraftAsync("Executive Assistant","Studio",[],default);
+        Assert.DoesNotContain("ApprovedFact",recorder.Calls.Last());
+        await hermes.DraftAsync("Sales Director","Studio",[],default,useKnowledge:false);
+        Assert.DoesNotContain("ApprovedFact",recorder.Calls.Last());
+    }
+
+    [Fact]
+    public async Task CapturingALessonPreservesReportingGapsAndRequiresASave()
+    {
+        var c = new Campaign { TenantId = tenant, Name = "Studio" };
+        db.Add(c);
+        await db.SaveChangesAsync();
+        var library = new KnowledgeDesk(db,caller);
+        var lesson = await library.LessonAsync(c.Id);
+        Assert.Contains("No channel data",lesson!.Body);
+        Assert.Empty(await library.Visible.ToListAsync());
+        Assert.False(lesson.AgentUse);
     }
 
     [Fact]

@@ -1,0 +1,222 @@
+@page "/knowledge"
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@using Tuesday.Infrastructure.Queries
+@using Tuesday.Application.Tenancy
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@inject KnowledgeDesk Library
+@inject PartnerAccess Partners
+@inject ITenantContext Tenant
+@inject NavigationManager Nav
+
+<PageTitle>Knowledge Hub · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>@(Library.Team ? "COMPANY LIBRARY" : "SHARED WITH YOUR COMPANY")</small><h1>Knowledge Hub</h1></div>
+        <div class="actions">
+            @if (editing) { <a class="outline" href="/knowledge">← Library</a> }
+            @if (Library.Team) { <a class="outline" href="/knowledge?view=new">＋ New entry</a> }
+        </div>
+    </header>
+    @if (error != null) { <article role="alert">@error</article> }
+    @if (editing && entry is { } item)
+    {
+        @if (Library.Team && (Library.Admin || item.State == KnowledgeState.Draft && item.AuthorId == Tenant.UserId || Id == null))
+        {
+            <EditForm Model="model" FormName="knowledge" method="post" enctype="multipart/form-data" OnSubmit="Save">
+                <input type="hidden" name="revision" value="@item.Revision" />
+                <div class="split">
+                    <article>
+                        <small>@item.State · Revision @item.Revision</small>
+                        <h2>@(Id == null ? "Create a reference" : item.Title)</h2>
+                        <label>Category<select name="kind">@foreach (var k in KnowledgeDesk.Kinds)
+                            { <option value="@k" selected="@(item.Kind == k)">@k</option> }</select></label>
+                        <label>Title<input name="title" maxlength="160" required value="@item.Title" placeholder="e.g. Employee onboarding features" /></label>
+                        <label>Product or brand<input name="product" maxlength="100" value="@item.Product" placeholder="Leave blank for company-wide guidance" /></label>
+                        <label>Details<textarea name="body" rows="10" maxlength="6000" required placeholder="Facts, usage rules or evidence for a campaign lesson">@item.Body</textarea></label>
+                        <label>Source or evidence<input name="source" maxlength="500" value="@item.Source" /></label>
+                        <div class="split">
+                            <label>Price · ZAR<input name="price" type="number" min="0" step="0.01" value="@item.Price?.ToString(CultureInfo.InvariantCulture)" /></label>
+                            <label>Billing unit<input name="unit" maxlength="100" value="@item.Unit" placeholder="per seat per month" /></label>
+                        </div>
+                    </article>
+                    <article>
+                        <h2>Brand asset</h2>
+                        @if (Library.Admin && item.State == KnowledgeState.Approved && item.Kind is "Brand" or "Asset")
+                        {
+                            <p><a href="/marketing/images?reference=@item.Id">Preview these guidelines in Image studio →</a></p>
+                        }
+                        @if (Id != null && item.Mime != "")
+                        {
+                            <img src="/knowledge/assets/@item.Id" alt="@item.Title" style="max-width:100%;max-height:240px" />
+                            <label><input type="checkbox" name="remove" /> Remove this image</label>
+                        }
+                        <label>PNG or JPEG · up to 3 MB<input type="file" name="asset" accept="image/png,image/jpeg" /></label>
+                        <p>Approved assets can be copied into marketing drafts. Removing access here leaves existing copies in place.</p>
+                        <h2>Access and approval</h2>
+                        @if (Library.Admin)
+                        {
+                            <label><input type="checkbox" name="agent" checked="@item.AgentUse" /> Include approved text in Hermes references</label>
+                            <p>Company guidance applies across products. Product entries match the name in the request or context. Keep secrets and private customer details out.</p>
+                            <label>Share the entire approved entry with<select name="partner">
+                                <option value="">Internal team only</option>
+                                @foreach (var partner in partners)
+                                { <option value="@partner.Id" selected="@(item.PartnerId == partner.Id)">@partner.Name</option> }
+                            </select></label>
+                            <p>Only approval activates these choices. Saving a draft or archiving revokes partner access and removes the entry from future Hermes references.</p>
+                        }
+                        else { <p>Drafts are visible to the internal team. An administrator reviews sharing and agent access.</p> }
+                        <div class="actions">
+                            <button class="outline" name="action" value="draft">Save internal draft</button>
+                            @if (Library.Admin)
+                            {
+                                <button class="primary" name="action" value="approve">Approve entry</button>
+                                @if (Id != null && item.State != KnowledgeState.Archived)
+                                { <button class="outline" name="action" value="archive" formnovalidate>Archive</button> }
+                            }
+                        </div>
+                    </article>
+                </div>
+            </EditForm>
+        }
+        else
+        {
+            <article>
+                <small>@item.Kind · @item.Product</small><h2>@item.Title</h2>
+                @if (item.Price != null) { <b>@Price(item)</b> }
+                <div class="copy">@item.Body</div>
+                @if (item.Source != "") { <p>Source · @item.Source</p> }
+                @if (item.Mime != "")
+                {
+                    <a href="/knowledge/assets/@item.Id"><img src="/knowledge/assets/@item.Id" style="max-width:100%;max-height:360px" alt="@item.Title" /></a>
+                }
+            </article>
+        }
+    }
+    else if (!editing)
+    {
+        @if (Library.Team)
+        {
+            <nav>
+                @foreach (var tab in Enum.GetValues<KnowledgeState>())
+                { <a class="@(state == tab ? "selected" : "")" href="/knowledge?view=@tab">@tab · @counts.GetValueOrDefault(tab)</a> }
+                <a href="/marketing?view=intelligence">Capture a campaign lesson →</a>
+            </nav>
+        }
+        <article>
+            <form method="get" action="/knowledge" class="actions">
+                <input type="hidden" name="view" value="@state" />
+                <input name="q" type="search" aria-label="Search library" value="@Q" maxlength="120" placeholder="Search title, product or details" />
+                <select name="kind" aria-label="Category">
+                    <option value="">All categories</option>
+                    @foreach (var k in KnowledgeDesk.Kinds)
+                    { <option value="@k" selected="@(k == Kind)">@k</option> }
+                </select>
+                <button class="primary">Search</button>
+                <a href="/knowledge?view=@state">Clear</a>
+            </form>
+        </article>
+        @if (items.Count == 0)
+        {
+            <article><h2>No matching entries</h2>
+                @if (Library.Team) { <p>Start with your company profile, product catalogue, price list, customer personas, brand assets or competitor research.</p> }
+                else { <p>Only entries shared with your partner company appear here.</p> }
+            </article>
+        }
+        <div class="split">
+            @foreach (var card in items.Take(24))
+            {
+                <article>
+                    <small>@card.Kind · @(card.Product == "" ? "Company" : card.Product)</small>
+                    <h2><a href="/knowledge?id=@card.Id">@card.Title →</a></h2>
+                    @if (card.Mime != "") { <img loading="lazy" src="/knowledge/assets/@card.Id" style="max-height:155px;max-width:100%" alt="@card.Title" /> }
+                    @if (card.Price != null) { <b>@Price(card)</b> }
+                    <p>@card.Body</p>
+                    <div class="sum">
+                        <span>@card.Updated.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM yyyy")</span>
+                        @if (Library.Team) { <b>@(card.AgentUse ? "Hermes · " : "")@(card.PartnerId == null ? "Internal" : "Partner shared")</b> }
+                    </div>
+                </article>
+            }
+        </div>
+        <div class="actions">
+            @if (page > 1) { <a href="@Link(page-1)">← Previous</a> }
+            @if (items.Count > 24) { <a href="@Link(page+1)">Next →</a> }
+        </div>
+    }
+</div>
+@code {
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Lesson { get; set; }
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public string? Kind { get; set; }
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private bool editing => Id != null || Lesson != null || View == "new";
+    private KnowledgeEntry? entry;
+    private string? error;
+    private int page => Math.Clamp(Page ?? 1,1,100000);
+    private KnowledgeState state;
+    private List<PartnerCompany> partners = [];
+    private List<KnowledgeEntry> items = [];
+    private Dictionary<KnowledgeState,int> counts = [];
+    private string Link(int number) => $"/knowledge?view={state}&kind={Uri.EscapeDataString(Kind ?? "")}&q={Uri.EscapeDataString(Q ?? "")}&page={number}";
+    private static string Price(KnowledgeEntry x) => $"R{x.Price:N2} {x.Unit}";
+    protected override async Task OnInitializedAsync()
+    {
+        if (editing)
+        {
+            entry = Id != null ? await Library.Visible.SingleOrDefaultAsync(x => x.Id == Id) :
+                !Library.Team ? null : Lesson != null ? await Library.LessonAsync(Lesson.Value) : new KnowledgeEntry { Kind = "Company" };
+            if (entry == null) error = "Entry unavailable.";
+            if (Library.Admin) partners = await Partners.CompaniesAsync();
+            return;
+        }
+        if (Library.Team)
+        {
+            if (!Enum.TryParse(View,out state) || !Enum.IsDefined(state)) state = KnowledgeState.Approved;
+            counts = await Library.Visible.GroupBy(x => x.State).Select(g => new { State = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.State,x => x.Count);
+        }
+        else state = KnowledgeState.Approved;
+        var query = Library.Search(Q ?? "").Where(x => x.State == state);
+        if (!string.IsNullOrEmpty(Kind)) query = query.Where(x => x.Kind == Kind);
+        items = await query.OrderByDescending(x => x.Updated).ThenBy(x => x.Id).Skip(24*(page-1)).Take(25)
+            .Select(x => new KnowledgeEntry { Id = x.Id, Kind = x.Kind, Title = x.Title, Product = x.Product, Price = x.Price,
+                Unit = x.Unit, Mime = x.Mime, Body = x.Body.Length > 200 ? x.Body.Substring(0,200) + "…" : x.Body,
+                Updated = x.Updated, AgentUse = x.AgentUse, PartnerId = x.PartnerId }).ToListAsync();
+    }
+    private async Task Save()
+    {
+        if (entry == null || !Library.Team) return;
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"],out var revision)) return;
+        string Field(string key) => form[key].ToString().Trim();
+        var input = new KnowledgeEntry { AuthorId = entry.AuthorId, Id = entry.Id, Revision = revision, Kind = Field("kind"), Title = Field("title"), Product = Field("product"),
+            Source = Field("source"), Body = Field("body"), Unit = Field("unit"), AgentUse = form.ContainsKey("agent"),
+            PartnerId = Guid.TryParse(Field("partner"),out var partner) ? partner : null };
+        input.Mime = entry.Mime;
+        input.State = entry.State;
+        entry = input;
+        var file = form.Files.GetFile("asset");
+        if (file?.Length > 3145728) { error = "Image exceeds 3 MB."; return; }
+        using var buffer = new MemoryStream();
+        if (file?.Length > 0) await file.CopyToAsync(buffer);
+        if (Field("price") != "")
+        {
+            if (!decimal.TryParse(Field("price"),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var price))
+            { error = "Enter a valid price."; return; }
+            input.Price = price;
+        }
+        try
+        {
+            var result = await Library.SaveAsync(Id,input,Field("action"),buffer.Length > 0 ? buffer.ToArray() : null,form.ContainsKey("remove"));
+            if (result.Error == null) Nav.NavigateTo("/knowledge?view=" + (Field("action") switch { "draft"=>"Draft","archive"=>"Archived", _=>"Approved" }));
+            else error = result.Error;
+        }
+        catch (DbUpdateException) { error = "Entry changed. Refresh the library."; }
+    }
+}

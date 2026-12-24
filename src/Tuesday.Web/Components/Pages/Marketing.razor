@@ -6,6 +6,7 @@
 @using System.Globalization
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
 @inject MarketingDesk Desk
+@inject KnowledgeDesk Library
 @inject IntegrationDesk Deliveries
 @inject ExpertDesk ExpertsDesk
 @inject VisualDesk Images
@@ -121,6 +122,13 @@
                                     </select></label>
                                     <img class="chosen-image" hidden="@(Visual == null)" src="@(Visual != null ? "/marketing/images/" + Visual : null)" alt="Selected image preview" />
                                 </div>
+                            }
+                            @if (libraryAssets.Count > 0)
+                            {
+                                <label>From Knowledge Hub<select name="libraryAsset">
+                                    <option value="">Choose an approved asset</option>
+                                    @foreach (var asset in libraryAssets) { <option value="@asset.Key">@asset.Value</option> }
+                                </select></label>
                             }
                             <label>Image · PNG or JPEG up to 3 MB<input type="file" name="image" accept="image/png,image/jpeg" /></label>
                             @if (current?.AssetId != null) { <label><input type="checkbox" name="remove" /> Remove current image</label> }
@@ -276,6 +284,7 @@
             @if (Admin)
             {
                 <div class="actions">
+                    <a class="outline" href="/knowledge?lesson=@r.Id">Capture campaign lesson</a>
                     <a class="primary" href="/marketing/director?id=@r.Id">Marketing Director →</a>
                     <a class="outline" href="/marketing/collection?id=@r.Id">Manage daily collection →</a>
                 </div>
@@ -442,6 +451,7 @@
     private List<CreativeReview> history = [];
     private Dictionary<Guid,string> people = [];
     private CampaignReport? report;
+    private Dictionary<Guid,string> libraryAssets = [];
     private List<CampaignDay> dailyHistory = [];
     private Dictionary<Guid,Campaign> campaigns = [];
     private Dictionary<Guid,string> guests = [];
@@ -483,6 +493,9 @@
         }
         if (View == "overview") deals = await Db.Set<Deal>().AsNoTracking().ToListAsync();
         if (View == "campaign" && Id != null && !campaigns.ContainsKey(Id.Value)) error = "Campaign unavailable.";
+        if (View == "edit")
+            libraryAssets = await Library.Visible.Where(x => x.State == KnowledgeState.Approved && x.Bytes != null)
+                .OrderBy(x => x.Title).ToDictionaryAsync(x => x.Id,x => x.Title);
         if (Admin && View == "edit")
         {
             recent = await Images.Mine.AsNoTracking().Where(v => v.State == VisualState.Ready)
@@ -537,6 +550,13 @@
                 await Images.FileAsync(imageId, Http.RequestAborted) is not { } generated)
             { error = "Generated image unavailable."; return; }
             bytes = generated.Bytes;
+        }
+        if (!string.IsNullOrEmpty(form["libraryAsset"]))
+        {
+            if (bytes != null || form.ContainsKey("remove") || !Guid.TryParse(form["libraryAsset"], out var assetId) ||
+                await Library.AssetAsync(assetId,true) is not { } asset)
+            { error = "Select one available image source."; return; }
+            bytes = asset.Bytes;
         }
         error = await Desk.SaveAsync(Id,Post,bytes,form.ContainsKey("remove"));
         if (error == null) Nav.NavigateTo(Id == null ? "/marketing?view=studio" : $"/marketing?view=edit&id={Id}");

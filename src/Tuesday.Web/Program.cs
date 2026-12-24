@@ -51,6 +51,7 @@ builder.Services.AddScoped<Tuesday.Infrastructure.Queries.PartnerAccess>();
 builder.Services.AddScoped<Tuesday.Web.PartnerLibrary>();
 builder.Services.AddScoped<Tuesday.Web.ExpertDesk>();
 builder.Services.AddScoped<ExecutiveDesk>();
+builder.Services.AddScoped<KnowledgeDesk>();
 builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
 builder.Services.AddHostedService<FollowWorker>();
@@ -910,6 +911,14 @@ app.MapGet("/marketing/images/{id:guid}", async (Guid id, HttpContext http, Visu
     var filename = http.Request.Query.ContainsKey("download") ? $"tuesday-{id:N}." + (image.Mime == "image/png" ? "png" : "jpg") : null;
     return Results.File(image.Bytes, image.Mime, filename);
 }).RequireAuthorization("capability:ManageTenant").ExcludeFromDescription();
+
+app.MapGet("/knowledge/assets/{id:guid}", async (Guid id, HttpContext http, Tuesday.Web.KnowledgeDesk desk) =>
+{
+    http.Response.Headers.CacheControl = "private, no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var image = await desk.AssetAsync(id);
+    return image == null ? Results.NotFound() : Results.File(image.Bytes, image.Mime);
+}).RequireAuthorization().ExcludeFromDescription();
 
 app.MapGet("/marketing/assets/{id:guid}", async (Guid id, HttpContext http, Tuesday.Infrastructure.Queries.MarketingDesk desk) =>
 {

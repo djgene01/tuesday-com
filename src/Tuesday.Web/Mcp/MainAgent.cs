@@ -124,7 +124,7 @@ public sealed partial class MainAgent
                         return Reply(new
                         {
                             content = new[] { new { type = "image", mimeType = image.Mime, data = Convert.ToBase64String(image.Bytes) } },
-                            structuredContent = new { image.Id, image.Mime, link = "/marketing/images?id=" + image.Id },
+                            structuredContent = new { image.Id, image.Mime, link = (tool.Name == "tuesday_get_knowledge_asset" ? "/knowledge?id=" : "/marketing/images?id=") + image.Id },
                             isError = false
                         });
                     return Reply(new

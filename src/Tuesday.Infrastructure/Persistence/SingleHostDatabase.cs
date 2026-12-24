@@ -32,6 +32,14 @@ public sealed class SingleHostDatabase(string connectionString) : IDbConnectionF
         // The academy is an independent extension. Keep the core at v1 so the old
         // release can still start during a host rollback and ignore this table.
         await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS knowledge_entries (
+                Id TEXT NOT NULL PRIMARY KEY, TenantId TEXT NOT NULL, AuthorId TEXT NOT NULL,
+                PartnerId TEXT NULL, Kind TEXT NOT NULL, Product TEXT NOT NULL, Title TEXT NOT NULL,
+                Body TEXT NOT NULL, Source TEXT NOT NULL, Price TEXT NULL, Unit TEXT NOT NULL,
+                Mime TEXT NOT NULL, Bytes BLOB NULL, AgentUse INTEGER NOT NULL, State INTEGER NOT NULL,
+                Revision INTEGER NOT NULL, Updated INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_knowledge_entries_TenantId_State_Kind ON knowledge_entries (TenantId, State, Kind);
             CREATE TABLE IF NOT EXISTS campaign_days (
                 TenantId TEXT NOT NULL, CampaignId TEXT NOT NULL, Day TEXT NOT NULL,
                 Stream TEXT NOT NULL, Source TEXT NOT NULL, Volume INTEGER NOT NULL,

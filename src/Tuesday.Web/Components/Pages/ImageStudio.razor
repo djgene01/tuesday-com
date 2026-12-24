@@ -3,6 +3,7 @@
 @using Tuesday.Domain.Workspaces
 @using Tuesday.Infrastructure.Queries
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject KnowledgeDesk Knowledge
 @inject VisualDesk Images
 @inject MarketingDesk Marketing
 @inject ExpertDesk Experts
@@ -112,6 +113,7 @@
 @code {
     [CascadingParameter] private HttpContext Http { get; set; } = default!;
     [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Reference { get; set; }
     [SupplyParameterFromQuery] public Guid? Post { get; set; }
     [SupplyParameterFromQuery] public Guid? Turn { get; set; }
     [SupplyParameterFromQuery] public string? Agent { get; set; }
@@ -148,6 +150,20 @@
             return;
         }
         if (Id != null) error = "Image unavailable.";
+        if (Reference != null && Knowledge.Admin)
+        {
+            var reference = await Knowledge.Visible.Where(x => x.Id == Reference && x.State == KnowledgeState.Approved &&
+                (x.Kind == "Brand" || x.Kind == "Asset")).Select(x => new { x.Title, x.Body }).SingleOrDefaultAsync();
+            if (reference == null) error = "Brand reference unavailable.";
+            else
+            {
+                Brief.Agent = "Brand Guardian";
+                var text = $"{reference.Title} — {reference.Body}";
+                Brief.Prompt = text[..Math.Min(3000,text.Length)];
+                if (text.Length > 3000) error = "The reference exceeds 3,000 characters. Review the shortened brief before generating.";
+            }
+            return;
+        }
         if (Agent != null && VisualDesk.Agents(catalog).Contains(Agent)) Brief.Agent = Agent;
         if (Post != null && await Marketing.Visible.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Post) is { } post)
         {
