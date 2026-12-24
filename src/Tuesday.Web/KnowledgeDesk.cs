@@ -13,7 +13,7 @@ public sealed record KnowledgeFact(string Kind, string Product, string Title, st
 
 public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
 {
-    public static readonly string[] Kinds = ["Company","Product","Pricing","Feature","Brand","Asset","Competitor","Persona","Lesson"];
+    public static readonly string[] Kinds = ["Company","Product","Pricing","Feature","Brand","Asset","Competitor","Persona","Lesson","Benefit","Campaign idea"];
     public bool Admin => tenant.IsResolved && tenant.Role == TenantRole.Admin;
     public bool Team => tenant.IsResolved && tenant.Role is TenantRole.Admin or TenantRole.Member;
     public IQueryable<KnowledgeEntry> Visible
@@ -126,6 +126,10 @@ public sealed class KnowledgeDesk(TuesdayDbContext db, ITenantContext tenant)
         var labels = await query.Select(x => x.Product).Distinct().ToListAsync(ct);
         var matches = labels.Where(x => Matches(request,x)).ToArray();
         if (matches.Length == 0) return [];
+        var snapshots = await db.IntegrationSettings.AsNoTracking()
+            .Where(x => x.Provider.StartsWith("learn:") || x.Provider.StartsWith("watch:")).ToListAsync(ct);
+        var stale = snapshots.SelectMany(x => KnowledgeImports.Decode(x).Outdated).Select(x => x.Id).Distinct().ToArray();
+        if (stale.Length > 0) query = query.Where(x => !stale.Contains(x.Id));
         var facts = await query.Where(x => matches.Contains(x.Product)).OrderByDescending(x => x.Product != "")
             .ThenByDescending(x => x.Updated).ThenBy(x => x.Id).Take(10)
             .Select(x => new KnowledgeFact(x.Kind,x.Product,x.Title,x.Body,x.Price,x.Unit,x.Source,x.Updated)).ToListAsync(ct);

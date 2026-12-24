@@ -426,6 +426,7 @@
         @foreach (var role in HermesExperts.ConversationRoles.Where(x => x != "Sales coach"))
         { <a href="@($"/experts?campaign={id}&role={Uri.EscapeDataString(role)}")">✦ @role</a> }
     </div>;
+    [SupplyParameterFromQuery] public Guid? Idea { get; set; }
     [SupplyParameterFromQuery] public Guid? Draft { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
     [SupplyParameterFromQuery] public Guid? Id { get; set; }
@@ -517,6 +518,13 @@
         }
         if (!get) return;
         Plan = campaigns.GetValueOrDefault(Id ?? Guid.Empty) ?? new Campaign { Start = today, End = today.AddDays(30) };
+        if (View == "campaign" && Desk.Team && Id == null && Idea is Guid idea &&
+            await Library.Visible.SingleOrDefaultAsync(x => x.Id == idea && x.Kind == "Campaign idea" &&
+                x.State == KnowledgeState.Approved) is { } proposal)
+        {
+            Plan.Name = proposal.Title[..Math.Min(140,proposal.Title.Length)];
+            Plan.Brief = proposal.Body[..Math.Min(3000,proposal.Body.Length)];
+        }
         var date = DateOnly.TryParseExact(Day,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed) ? parsed : today;
         var chosen = campaigns.GetValueOrDefault(Campaign ?? Guid.Empty) ?? campaigns.Values.FirstOrDefault(c => c.Start <= date && c.End >= date) ?? campaigns.Values.FirstOrDefault();
         Post = current ?? new Creative { Day = chosen != null && (date < chosen.Start || date > chosen.End) ? chosen.Start : date,

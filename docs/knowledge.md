@@ -21,6 +21,27 @@ In **Creative studio**, select an approved library image to copy it into the dra
 
 In **Marketing → Intelligence** select a campaign and choose **Capture campaign lesson**. Review the seven-day comparison, missing days, linked wins and revenue. Add what changed, the evidence, and what you want to test next. Assign the product name. Save for review and enable Hermes use only after checking the conclusions. This creates a dated reference. It does not retrain the model or alter campaigns.
 
+## Import & monitor
+
+Open **Knowledge Hub → Import & monitor** as a workspace admin. [See the review screen](assets/knowledge-import.jpg).
+
+1. Select **Check now** for HR For I.T features or plan pricing. **Start daily checks** repeats a successful check every 24 hours while the enabling admin retains access. The server polls every 15 minutes. Use **Check & pause** to stop. These two fixed HTTPS pages are the only remote sources.
+2. For other products, paste public copy or upload a text, Markdown or HTML file up to 100 KB. Keep each label stable and submit the full source on each refresh. Up to 60 headings are supported. Use an HTML h3 immediately followed by a paragraph or these single-line Markdown examples.
+
+    ```text
+    ## Attendance
+    Track hours and overtime.
+    - **Faster payroll** Review exceptions before processing.
+    Core | R175 | per user per month
+    ```
+
+3. Expand the source facts. Verify every claim and billing condition. Extraction uses patterns and can miss layout changes. Empty scans retain the previous findings. Changed or missing evidence flags the old entry and withholds it from Hermes prompts. Archive obsolete versions manually, especially if already shared. Existing partner access stays unchanged until you edit or archive the entry.
+4. Review feature campaign ideas separately. Confirm release dates and availability. After approval choose **Use as campaign brief** to open an editable campaign. Saving, scheduling and delivery are separate steps.
+
+### Local HR For I.T changes
+
+Run `./scripts/sync-hr-knowledge.ps1 -Root "path/to/Hr For I.T" | Format-List` on the development machine to inspect the excerpts. Only public feature cards in Landing.razor and bold bullets in the customer-facing Academy overview are selected. Review the text before sending. Run again with `-Sync` and the management token in `TUESDAY_MCP_TOKEN` to send the excerpts to Tuesday at tuesday.adminsoftware.co.za after a release. This script runs on demand. The web server cannot read the local checkout.
+
 ## Deployment
 
 Apply the BusinessKnowledge migration on PostgreSQL. Single-host SQLite adds the table and index during startup. No sample entries or partner grants are created.

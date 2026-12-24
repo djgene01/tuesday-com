@@ -1,0 +1,112 @@
+@page "/knowledge/import"
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject KnowledgeImports Imports
+@inject KnowledgeDesk Library
+@inject NavigationManager Nav
+
+<PageTitle>Import &amp; monitor · Tuesday</PageTitle>
+<div class="hub">
+    <header>
+        <div><small>KNOWLEDGE HUB</small><h1>Import &amp; monitor</h1></div>
+        <a class="outline" href="/knowledge">← Library</a>
+    </header>
+    @if (error != null) { <article role="alert">@error</article> }
+    <div class="split">
+        <article>
+            <small>01 · PRODUCT DOCUMENTS</small>
+            <h2>Extract facts from a document</h2>
+            <p>Use public product copy only. Reuse the same product and source label with the complete document to track changes.</p>
+            <EditForm Model="model" FormName="extract" method="post" enctype="multipart/form-data" OnSubmit="Scan">
+                <label>Product<input name="product" required maxlength="100" value="@KnowledgeImports.Product" /></label>
+                <label>Source label<input name="source" required maxlength="180" placeholder="Academy product overview" /></label>
+                <label>Upload text, Markdown or HTML<input type="file" name="file" accept=".txt,.html,.md" /></label>
+                <label>Or paste an excerpt<textarea rows="5" name="document" maxlength="100000" placeholder="## Timekeeping&#10;Track attendance and overtime.&#10;- **Faster payroll** Review exceptions early.&#10;Core | R175 | per user per month"></textarea></label>
+                <p>Use a ## heading followed by a paragraph, a bold benefit bullet, a pricing row or an HTML h3 followed by a paragraph.</p>
+                <button type="submit">Import for review</button>
+            </EditForm>
+        </article>
+        <article>
+            <small>02 · WEBSITE</small>
+            <h2>Monitor HR For I.T</h2>
+            <p>Check the public site now or enable daily checks. Tuesday will notify you about changes and failed scans.</p>
+            @foreach (var url in new[] { KnowledgeImports.Home, KnowledgeImports.Pricing })
+            {
+                var active = sources.Any(x => x.Source == url && x.Watch);
+                <EditForm Model="model" method="post" FormName="@(url == KnowledgeImports.Home ? "home" : "prices")" OnSubmit="Scan">
+                    <input type="hidden" name="source" value="@url" />
+                    <h3>@(url == KnowledgeImports.Home ? "Product features" : "Plan pricing")</h3>
+                    <p>@url · @(active ? "Daily checks on" : "Manual checks")</p>
+                    <div class="actions">
+                        <button name="mode" value="check">Check now</button>
+                        <button class="outline" name="mode" value="@(active ? "stop" : "start")">@(active ? "Check & pause" : "Start daily checks")</button>
+                    </div>
+                </EditForm>
+            }
+            <hr />
+            <h3>Review before use</h3>
+            <p>Imports create private team drafts. Verify the evidence, archive outdated versions and approve replacements in the library. Expert access and partner sharing stay off for new drafts.</p>
+        </article>
+    </div>
+    <h2>Source history · @sources.Length</h2>
+    @foreach (var scan in sources)
+    {
+        <article>
+            <small>@scan.Product · @scan.Checked.ToString("dd MMM yyyy HH:mm") UTC</small>
+            <h3>@scan.Source</h3>
+            <p>@scan.Status</p>
+            @if (scan.Idea != null) { <p><a href="/knowledge?id=@scan.Idea">Review latest campaign idea →</a></p> }
+            @foreach (var stale in scan.Outdated.Where(x => current.Contains(x.Id)))
+            {
+                <p><strong>Possibly outdated</strong> · <a href="/knowledge?id=@stale.Id">@stale.Title</a></p>
+            }
+            <details><summary>View @scan.Facts.Length source facts</summary>
+                @foreach (var fact in scan.Facts)
+                {
+                    <p>@fact.Kind · <a href="/knowledge?id=@fact.Id">@fact.Title</a></p>
+                }
+            </details>
+        </article>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private readonly object model = new();
+    private SourceHistory[] sources = [];
+    private HashSet<Guid> current = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Library.Admin) return;
+        sources = await Imports.List();
+        var ids = sources.SelectMany(x => x.Outdated).Select(x => x.Id).ToArray();
+        current = await Library.Visible.Where(x => ids.Contains(x.Id) && x.State != KnowledgeState.Archived)
+            .Select(x => x.Id).ToHashSetAsync();
+    }
+
+    private async Task Scan()
+    {
+        if (!Library.Admin) return;
+        var form = await Http.Request.ReadFormAsync();
+        var document = form["document"].ToString();
+        var file = form.Files.GetFile("file");
+        if (file is { Length: > 0 })
+        {
+            if (file.Length > 100000 || !string.IsNullOrWhiteSpace(document))
+            { error = "Choose one file up to 100 KB or paste text."; return; }
+            using var reader = new StreamReader(file.OpenReadStream());
+            document = await reader.ReadToEndAsync();
+        }
+        try
+        {
+            await Imports.Scan(form["product"].ToString(),form["source"].ToString(),document,
+                form["mode"].ToString() switch { "start" => true, "stop" => false, _ => null },Http.RequestAborted);
+            Nav.NavigateTo("/knowledge/import");
+        }
+        catch (InvalidDataException e) { error = e.Message; }
+        catch (DbUpdateException) { error = "Could not save this scan. Refresh and retry."; }
+    }
+}

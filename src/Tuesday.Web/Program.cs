@@ -52,6 +52,8 @@ builder.Services.AddScoped<Tuesday.Web.PartnerLibrary>();
 builder.Services.AddScoped<Tuesday.Web.ExpertDesk>();
 builder.Services.AddScoped<ExecutiveDesk>();
 builder.Services.AddScoped<KnowledgeDesk>();
+builder.Services.AddScoped<KnowledgeImports>();
+builder.Services.AddHostedService<KnowledgeWorker>();
 builder.Services.AddScoped<IntegrationDesk>();
 builder.Services.AddScoped<PublishingAccess>();
 builder.Services.AddHostedService<FollowWorker>();

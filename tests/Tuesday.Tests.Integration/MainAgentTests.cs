@@ -44,7 +44,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
-            .AddScoped<KnowledgeDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
+            .AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -59,6 +59,70 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         if (expected != 200) return default;
         http.Response.Body.Position = 0;
         return await JsonSerializer.DeserializeAsync<JsonElement>(http.Response.Body);
+    }
+
+    [Fact]
+    public async Task ImportToolIsIdempotentAndListsSources()
+    {
+        var token = await Issue(true);
+        async Task<JsonElement> Call(string name, object args) => (await Rpc(token,"tools/call",
+            new { name = "tuesday_" + name, arguments = args })).GetProperty("result");
+        var input = new { product = "Sample", source = "Guide", document = "## Payroll\nCalculate payroll weekly." };
+        Assert.Contains("1 new drafts",(await Call("import_knowledge",input)).ToString());
+        Assert.Contains("0 new drafts",(await Call("import_knowledge",input)).ToString());
+        Assert.Contains("Guide",(await Call("list_knowledge_sources",new {})).ToString());
+        await using var db = CreateDbContext();
+        var drafts = await db.Set<KnowledgeEntry>().ToListAsync();
+        Assert.Equal(2,drafts.Count);
+        Assert.Contains(drafts,x => x.Kind == "Campaign idea");
+        Assert.All(drafts,x => Assert.True(x.State == KnowledgeState.Draft && !x.AgentUse && x.PartnerId == null));
+    }
+
+    [Fact]
+    public async Task RecheckRetainsApprovedFactsButWithholdsOutdatedReferences()
+    {
+        tenant.Resolve(company,owner,TenantRole.Admin);
+        await using var db = CreateDbContext();
+        var imports = new KnowledgeImports(db,tenant);
+        var library = new KnowledgeDesk(db,tenant);
+        await imports.Scan("Studio","Sheet","Core | R175 | per month\n- **Useful** Check payroll quickly.");
+        var entry = await db.Set<KnowledgeEntry>().SingleAsync(x => x.Kind == "Pricing");
+        entry.AgentUse = true;
+        entry.State = KnowledgeState.Approved;
+        await db.SaveChangesAsync();
+        Assert.Single(await library.ContextAsync("Studio",default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => imports.Scan("Studio","Sheet","empty"));
+        var scan = await imports.Scan("Studio","Sheet","Core | R180 | per month");
+        Assert.Equal(2,scan.Outdated.Length);
+        Assert.Single(scan.Facts);
+        Assert.Empty(await library.ContextAsync("Studio",default));
+        Assert.Equal(KnowledgeState.Approved,entry.State);
+        Assert.Equal(175m,entry.Price);
+        tenant.Clear();
+        tenant.Resolve(Guid.NewGuid(),owner,TenantRole.Admin);
+        Assert.Empty(await imports.List());
+        tenant.Clear();
+        tenant.Resolve(company,owner,TenantRole.Member);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => imports.Scan("Studio","Sheet","Core | R1 | monthly"));
+    }
+
+    [Fact]
+    public void WebsiteUsesUnitRatesAndIgnoresExecutableOrTemplatedContent()
+    {
+        var html = """
+            <script><h3>Ignore</h3><p>Hidden feature.</p></script>
+            <h3>Core</h3><div class="pcmp-price"><strong>R175</strong><span>per user per month</span></div>
+            <p>R6,125 for 35 users</p> All prices exclude VAT.
+            <h3>Time &amp; attendance</h3><p>See all hours worked.</p>
+            <h3>Templates</h3><p>{{price:Complete}}</p>
+            """;
+        var price = Assert.Single(KnowledgeExtractor.Parse(html,true));
+        Assert.Equal(175m,price.Price);
+        Assert.Equal("per user per month",price.Unit);
+        Assert.Contains("Excludes VAT",price.Body);
+        var facts = KnowledgeExtractor.Parse(html);
+        Assert.Equal(2,facts.Length);
+        Assert.Contains(facts,x => x.Title == "Time & attendance");
     }
 
     [Fact]
