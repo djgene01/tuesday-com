@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Tuesday.Web;
 
 public sealed record AnalyticsFeed(Guid Owner, Guid Campaign, string Stream, string Account, string Filter,
-    string Credential, string Status = "Waiting for first collection", DateOnly? Alert = null)
+    string Credential, string Status = "Waiting for first collection", DateOnly? Alert = null, SearchSnapshot? Keywords = null)
 {
     public string Source => "Auto " + Stream + " " + Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(Account + "\n" + Filter)))[..12];
@@ -46,6 +46,36 @@ public sealed class AnalyticsReader(HttpClient http)
             })
         };
         return (await Fetch(req, ct)).GetProperty("access_token").GetString()!;
+    }
+
+    public async Task<SearchSnapshot> Keywords(AnalyticsFeed feed, DateOnly start, DateOnly end, string token, CancellationToken ct)
+    {
+        if (feed.Stream != "Search" || end < start) throw new ArgumentException("Invalid search window.");
+        var id = Uri.EscapeDataString(feed.Account);
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"https://www.googleapis.com/webmasters/v3/sites/{id}/searchAnalytics/query");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",token);
+        request.Content = JsonContent.Create(new {
+            startDate = start.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+            endDate = end.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+            dataState = "final", dimensions = new[] { "query" }, rowLimit = 1000,
+            dimensionFilterGroups = new[] { new { filters = new[] {
+                new { dimension = "page", @operator = "equals", expression = feed.Filter } } } }
+        });
+        var json = await Fetch(request,ct);
+        if (!json.TryGetProperty("rows",out var rows)) return new(start,end,[]);
+        var terms = new List<SearchTerm>();
+        foreach (var row in rows.EnumerateArray())
+        {
+            var query = row.GetProperty("keys")[0].GetString()?.Trim();
+            var views = row.GetProperty("impressions").GetInt64();
+            var clicks = row.GetProperty("clicks").GetInt64();
+            var position = row.GetProperty("position").GetDecimal();
+            if (string.IsNullOrEmpty(query) || query.Length > 160 || query.Any(char.IsControl) ||
+                views <= 0 || clicks < 0 || clicks > views || position < 1) continue;
+            terms.Add(new(query,views,clicks,Math.Round(position,1)));
+        }
+        return new(start,end,terms.OrderByDescending(x => x.Views).Take(100).ToArray());
     }
 
     public async Task<(int Volume, int Responses)?> Read(AnalyticsFeed feed, DateOnly day,

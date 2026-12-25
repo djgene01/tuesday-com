@@ -93,6 +93,7 @@ public static class GrowthAnalysis
             $"{CeoReport.Count(sales.Due,"follow-up")} due, {CeoReport.Count(sales.Stalled,"stalled deal")}. " +
             $"{CeoReport.Count(declines.Count,"material decline")} across {CeoReport.Count(comparable,"comparable channel trend")}. " +
             $"{CeoReport.Count(tracking.Count,"tracking check")}.";
-        return new(today,brief,risks.Concat(declines).Concat(deals).Concat(opportunities).Concat(tracking).ToArray());
+        var strategy = await SeoDirector.Findings(db,ct);
+        return new(today,brief,risks.Concat(strategy).Concat(declines).Concat(deals).Concat(opportunities).Concat(tracking).ToArray());
     }
 }

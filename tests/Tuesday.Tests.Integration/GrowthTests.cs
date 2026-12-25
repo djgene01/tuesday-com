@@ -59,6 +59,62 @@ public sealed class GrowthTests
         db.Add(Membership.Create(company,user,TenantRole.Admin));
     }
 
+    private sealed class SearchApi : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            if (request.RequestUri!.Host == "oauth2.googleapis.com")
+                return new() { Content = JsonContent.Create(new { access_token = "fixture" }) };
+            var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (!payload.TryGetProperty("dimensions",out var dimensions))
+                return new() { Content = JsonContent.Create(new { rows = new[] { new { impressions = 200, clicks = 6 } } }) };
+            Assert.Equal("query",dimensions[0].GetString());
+            Assert.Contains("https://example.org/demo",payload.ToString());
+            return new() { Content = JsonContent.Create(new { rows = new[] {
+                new { keys = new[] { "rival pricing" }, impressions = 300, clicks = 6, position = 7.1m },
+                new { keys = new[] { "irrelevant" }, impressions = 0, clicks = 0, position = 0m } } }) };
+        }
+    }
+
+    [Fact]
+    public async Task ProtectedQueriesDriveDecisionsWithoutSharingRawText()
+    {
+        var campaign = new Campaign { TenantId = company, Name = "Demo", Start = SalesBook.Today.AddDays(-30), End = SalesBook.Today };
+        db.Add(campaign);
+        db.Add(new KnowledgeEntry { TenantId = company, Title = "Rival", Kind = "Competitor", AgentUse = true, State = KnowledgeState.Approved });
+        await db.SaveChangesAsync();
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var key = JsonSerializer.Serialize(new { type = "service_account", client_email = "report@example.org", private_key = rsa.ExportPkcs8PrivateKeyPem() });
+        using var client = new HttpClient(new SearchApi());
+        var collector = new AnalyticsCollection(db,tenant,null!,new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),new AnalyticsReader(client));
+        Assert.Null(await collector.Configure(campaign.Id,"Search",0,"sc-domain:example.org","https://example.org/demo",key,false,false));
+        await collector.Collect(AnalyticsCollection.Key(campaign.Id,"Search"),1,default);
+        var director = new SeoDirector(db,tenant,collector,new KnowledgeImports(db,tenant));
+        var result = Assert.Single((await director.Inspect(default)).Campaigns);
+        Assert.Equal("rival pricing",Assert.Single(result.Rivals));
+        Assert.Equal(1,result.Decision.Opportunities);
+        Assert.Equal(1,await director.Record(default));
+        await db.SaveChangesAsync();
+        Assert.Contains((await desk.Report(default)).Items,x => x.Title.Contains("Improve rankings"));
+        Assert.All(db.IntegrationSettings,x => Assert.DoesNotContain("rival pricing",x.ProtectedData));
+        tenant.Clear();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => director.Inspect(default));
+    }
+
+    [Fact]
+    public void StrategyPrioritizesComparableConversionLossAndIgnoresStaleKeywords()
+    {
+        var today = SalesBook.Today;
+        var days = Enumerable.Range(0,14).Select(i => new CampaignDay { Stream = "Website", Day = today.AddDays(-i),
+            Volume = 100, Responses = i < 7 ? 4 : 10, Source = "GA4" }).ToList();
+        var snap = new SearchSnapshot(today.AddDays(-13),today,[new("payroll",120,3,5)]);
+        SeoDecision Decide(SearchSnapshot s) => SeoDirector.Decide(today,company,days,today,s,0);
+        Assert.Equal("Recover conversion",Decide(snap).Priority);
+        days[0].Source = "Other";
+        Assert.Equal("Improve rankings",Decide(snap).Priority);
+        Assert.Equal("Monitor",Decide(snap with { End = today.AddDays(-1) }).Priority);
+    }
+
     private static DateTimeOffset Morning => new(SalesBook.Today.ToDateTime(new TimeOnly(7,1)),TimeSpan.FromHours(2));
 
     private async Task Seed()

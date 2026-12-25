@@ -14,7 +14,7 @@ public record GrowthSettings(string Mode,int Limit,int Used,int Revision,string 
 internal record GrowthPolicy(Guid Owner, GrowthSettings Settings);
 
 public sealed class GrowthDesk(TuesdayDbContext db, ITenantContext tenant, ExecutiveDesk executive,
-    MarketingDesk marketing, HermesExperts hermes, VisualDesk visuals)
+    MarketingDesk marketing, HermesExperts hermes, VisualDesk visuals, SeoDirector? seo = null)
 {
     internal const string Key = "Growth.Director";
     internal static GrowthPolicy Decode(IntegrationSetting row) =>
@@ -79,8 +79,9 @@ public sealed class GrowthDesk(TuesdayDbContext db, ITenantContext tenant, Execu
         var report = await Report(ct);
         var controls = await CompanyControls.ReadAsync(db);
         var notify = !controls.HoldBriefs;
+        var priorities = seo != null && notify && !controls.HoldPlans ? await seo.Record(ct) : 0;
         if (notify) db.Add(Notification.Create(row.TenantId,owner,NotificationKind.Automation,
-            $"Growth report · {today:dd MMM}",report.Brief,"/growth"));
+            $"Growth report · {today:dd MMM}",priorities == 0 ? report.Brief : $"{priorities} SEO priorities. {report.Brief}",priorities == 0 ? "/growth" : "/growth/seo"));
         settings = settings with { LastRun = today, Used = 0, Status = notify ? "Daily report delivered." : "Briefings paused by CEO controls." };
         Store(row,owner,settings);
         await db.SaveChangesAsync(ct);

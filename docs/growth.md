@@ -2,6 +2,21 @@
 
 Open **Executive → CEO overview → Growth Director** or visit `/growth` as an administrator. [View a sample dashboard](assets/growth.jpg).
 
+## Growth & SEO Director
+
+Open **Command centre → Growth & SEO** as an administrator. Each active campaign has two setup links.
+
+1. Under **GA4 setup**, use the property ID and exact session campaign name. Tuesday compares sessions with `generate_lead` events. Several events can come from one visitor.
+2. Under **Search Console setup**, enter the property and canonical HTTPS page. Each Google connection needs a service account with read access. Enter its JSON key only in the protected setup form. The two sources measure different audiences.
+3. Create a **Competitor** knowledge entry per brand. Use its name alone as the title, with at least three characters. Approve the entry and enable agent use. The dashboard shows case-insensitive substring matches in your own search terms. This does not measure competitors’ traffic or positions. The separate HR For I.T source watch shows checks for your own monitored pages.
+4. Enable a daily mode under **Daily briefing settings**. Collection starts at 05:00 SAST. Daily reviews from 07:00 store up to 30 days of decisions. The current priorities appear in Growth, the Orchestrator and `tuesday_growth_report`. Pausing plans or briefings prevents new decisions. The live dashboard remains available.
+
+The Director checks for website losses first, then search losses. It uses two complete seven-day periods from one source with at least 100 sessions or impressions each. A fall of 20% in volume or response rate triggers a recovery recommendation. Otherwise it checks ranking opportunities and competitor mentions. It updates priorities automatically. Website edits, ad spending and publication stay under your control.
+
+Search terms cover up to 14 reporting days ending four days ago, within campaign dates. Tuesday requests up to 1,000 rows per page, retains the 100 with most impressions inside the protected feed and displays up to 12, prioritising opportunities. Google may omit terms. A term needs 100 impressions and average position 4–15 or a top-three position with CTR below 3%. Stale snapshots are excluded. Raw terms stay out of the decision history and AI handoffs.
+
+![Sample SEO dashboard](assets/seo.jpg)
+
 ## Choose a daily mode
 
 - **Off** keeps the live report available on demand. This is the default.

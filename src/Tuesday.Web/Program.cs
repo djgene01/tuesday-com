@@ -57,6 +57,7 @@ builder.Services.AddHostedService<KnowledgeWorker>();
 builder.Services.AddScoped<ProductLaunches>();
 builder.Services.AddHostedService<LaunchWorker>();
 builder.Services.AddScoped<GrowthDesk>();
+builder.Services.AddScoped<SeoDirector>();
 builder.Services.AddScoped<CustomerDesk>();
 builder.Services.AddScoped<FreedomDesk>();
 builder.Services.AddScoped<FinancialDirector>();

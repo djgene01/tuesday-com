@@ -95,6 +95,8 @@ Open **Integrations → Connect MCP**. An admin can create a read-only or manage
 
 **[Knowledge files and approval](docs/knowledge.md#files-and-delegation)** adds controlled downloads and per-token approval rights for text. [Example attachment](docs/assets/knowledge-files.jpg)
 
+**[Growth & SEO Director](docs/growth.md#growth--seo-director)** ranks daily website and organic search priorities, identifies keyword opportunities and tracks competitor mentions in your Search Console queries. [Sample dashboard](docs/assets/seo.jpg)
+
 **[Growth Director](docs/growth.md)** brings sales follow-ups, campaign performance, search and website conversion trends together in the CEO overview. Enable a daily briefing or capped Hermes drafts. [Sample dashboard](docs/assets/growth.jpg)
 
 **[Product launches](docs/knowledge.md#product-launches)** turns an approved feature into a campaign brief, LinkedIn and Facebook posts, and an email draft. Review optional Codex artwork, confirm social delivery in Tuesday and track performance. [Sample launch](docs/assets/product-launch.jpg)
@@ -184,12 +186,12 @@ dotnet build Tuesday.slnx -c Release
 dotnet test Tuesday.slnx -c Release --no-build
 ```
 
-| Suite | Tests in 0.10.5 | Coverage |
+| Suite | Tests in 0.10.6 | Coverage |
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 195 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **341** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 197 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **343** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

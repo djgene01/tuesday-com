@@ -1,0 +1,100 @@
+@page "/growth/seo"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject SeoDirector Director
+@inject GrowthDesk Growth
+<PageTitle>Growth &amp; SEO Director · Tuesday</PageTitle>
+@if (report is { } r)
+{
+    <div class="hub seo">
+        <header><div><small>MARKETING INTELLIGENCE</small><h1>Growth &amp; SEO Director</h1></div>
+            <a class="outline" href="/growth">Daily briefing settings →</a></header>
+        <div class="columns">
+            <section>
+                <article class="summary">
+                    <small>LIVE PRIORITIES · @r.Campaigns.Length ACTIVE CAMPAIGNS</small>
+                    <h2>@r.Campaigns.Sum(x => x.Decision.Opportunities) keyword opportunities</h2>
+                    <p>Comparing the latest seven reporting days with the previous seven. Automatic feeds allow four days for reporting delays.</p>
+                </article>
+                @if (r.Campaigns.Length == 0)
+                {
+                    <article><h2>Start with an active campaign</h2><a href="/marketing?view=campaign">Create campaign →</a></article>
+                }
+                @foreach (var c in r.Campaigns.OrderBy(x => x.Decision.Priority == "Monitor"))
+                {
+                    var history = r.History.Where(h => h.Campaign == c.Id).ToArray();
+                    <article id="c-@c.Id">
+                        <small>THROUGH @c.Through.ToString("dd MMM yyyy")</small>
+                        <h2>@c.Name</h2>
+                        <div class="focus"><strong>@c.Decision.Priority</strong><br />@c.Decision.Action</div>
+                        @foreach (var s in new[] { c.Website,c.Search })
+                        {
+                            var site = s.Stream == "Website";
+                            <h3>@(site ? "Website · lead events / sessions" : "Organic search · clicks / impressions")</h3>
+                            <div class="weeks">
+                                @foreach (var week in new[] { s.Previous,s.Recent })
+                                {
+                                    <div><small>@(ReferenceEquals(week,s.Previous) ? "PRIOR" : "LATEST") · @week.Days/7 DAYS</small>
+                                        <strong>@(week.Days == 0 ? "No data" : $"{week.Responses:N0} / {week.Volume:N0}")</strong>
+                                        @(week.RatePercent is decimal rate ? $"{rate:0.##}%" : "—")</div>
+                                }
+                            </div>
+                            <p>@s.Recommendation <a href="/marketing/collection?id=@c.Id&stream=@s.Stream">@(site ? "GA4" : "Search Console") setup →</a></p>
+                        }
+                        <h3>Search terms</h3>
+                        @if (c.Snapshot is not { } snap || snap.End != c.Through)
+                        {
+                            <p>@(c.Snapshot == null ? "Waiting for the first query report." : "Query data is out of date. Check collection status.")</p>
+                        }
+                        else
+                        {
+                            <p>@snap.Start.ToString("dd MMM") – @snap.End.ToString("dd MMM") · @snap.Terms.Length terms · @c.Rivals.Length competitor matches</p>
+                            @foreach (var term in snap.Terms.OrderByDescending(x => x.Opportunity).ThenByDescending(x => c.Rivals.Contains(x.Query)).Take(12))
+                            {
+                                <div class="term"><strong>@term.Query</strong>
+                                    @if (term.Opportunity) { <b>Opportunity</b> }
+                                    @if (c.Rivals.Contains(term.Query)) { <b>Competitor</b> }
+                                    <div>@term.Views impressions · @term.Clicks clicks · @term.Ctr% CTR · position @term.Position</div>
+                                </div>
+                            }
+                        }
+                        @if (history.Length > 0)
+                        {
+                            <details><summary>Daily decisions · @history.Length</summary>
+                                @foreach (var h in history)
+                                { <p>@h.Day.ToString("dd MMM") · @h.Priority · @h.Opportunities opportunities · @h.RivalTerms competitor matches</p> }
+                            </details>
+                        }
+                    </article>
+                }
+            </section>
+            <aside>
+                <article><small>AUTOMATION</small><h2>@(enabled ? "Daily review enabled" : "On demand")</h2>
+                    <p>Collection runs from 05:00 SAST. Enable daily briefings to record priorities from 07:00 and pass them to the Business Orchestrator. CEO pauses apply.</p>
+                    <a href="/executive/orchestrator">Business Orchestrator →</a>
+                </article>
+                <article><small>COMPETITOR WATCH</small><h2>@r.Brands.Length tracked names</h2>
+                    <p>Add a Competitor entry with the brand as its title, approve it and allow agent use. Tuesday checks for that name in searches leading to your own pages.</p>
+                    @if (r.Brands.Length > 0) { <p>@string.Join(" · ",r.Brands)</p> }
+                    <a href="/knowledge?view=new">Add competitor →</a>
+                </article>
+                <article><small>WEBSITE MONITORING</small><h2>Watched sources</h2>
+                    @foreach (var watch in r.Watches)
+                    { <p>@watch.Source<br />@watch.Checked.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM HH:mm") · @watch.Status</p> }
+                    <a href="/knowledge/import">Manage HR For I.T monitoring →</a>
+                </article>
+                <article><h2>How terms qualify</h2><p>At least 100 impressions and an average position of 4–15, or a top-three position with a click rate below 3%. Up to 12 terms shown per campaign. Query reports can omit low-volume terms.</p></article>
+            </aside>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private SeoReport? report;
+    private bool enabled;
+    protected override async Task OnInitializedAsync()
+    {
+        report = await Director.Inspect(Http.RequestAborted);
+        enabled = (await Growth.Settings(Http.RequestAborted)).Mode != "Off";
+    }
+}

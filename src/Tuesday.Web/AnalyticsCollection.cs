@@ -120,9 +120,9 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 day <= campaign.End && days.All(x => x.Day != day)).ToArray();
             try
             {
+                string token = "", version = "";
                 if (missing.Length > 0)
                 {
-                    string token, version = "";
                     if (feed.Stream is "Website" or "Search") token = await reader.GoogleToken(feed.Credential,ct);
                     else
                     {
@@ -145,6 +145,18 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                     }
                 }
                 status = $"{days.Count}/14 days available through {end:yyyy-MM-dd}. Existing records preserved.";
+                if (feed.Stream == "Search" && feed.Keywords?.End != end)
+                {
+                    try
+                    {
+                        if (token == "") token = await reader.GoogleToken(feed.Credential,ct);
+                        var snapshot = await reader.Keywords(feed,campaign.Start > start ? campaign.Start : start,
+                            campaign.End < end ? campaign.End : end,token,ct);
+                        feed = feed with { Keywords = snapshot };
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    { status += " Keyword refresh failed. Check Search Console permissions and quota."; }
+                }
                 var trend = CampaignIntelligence.Compare(feed.Stream,days,end);
                 if (alert != end && Declined(trend,days))
                 {
