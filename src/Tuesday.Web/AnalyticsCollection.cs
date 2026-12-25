@@ -37,10 +37,11 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
     }
 
     public async Task<string?> Configure(Guid campaign, string stream, int revision, string account,
-        string filter, string credential, bool dedicated, bool remove)
+        string filter, string credential, bool dedicated, bool remove, int? googleRevision = null, CancellationToken ct = default)
     {
         if (tenant.Role != TenantRole.Admin || !CampaignIntelligence.Streams.Contains(stream) ||
             !await db.Set<Campaign>().AnyAsync(c => c.Id == campaign)) return "Select a valid campaign.";
+        string? subject = null;
         var key = Key(campaign, stream);
         var row = await db.IntegrationSettings.SingleOrDefaultAsync(x => x.Provider == key);
         if (revision != (row?.Revision ?? 0)) return "Settings changed. Refresh the page.";
@@ -59,17 +60,32 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                     !(account.StartsWith("sc-domain:", StringComparison.Ordinal) || account.StartsWith("https://", StringComparison.Ordinal)) ||
                     !Uri.TryCreate(filter, UriKind.Absolute, out var page) || page.Scheme != "https"))
                     return "Check the site property and exact HTTPS page.";
-                if (credential == "" && row != null) credential = Decode(row).Credential;
-                try
+                if (googleRevision.HasValue)
                 {
-                    if (credential.Length > 12000) return "Check the JSON key size.";
-                    var json = JsonSerializer.Deserialize<JsonElement>(credential);
-                    if (json.GetProperty("type").GetString() != "service_account" ||
-                        string.IsNullOrEmpty(json.GetProperty("client_email").GetString())) return "Use a service account key.";
-                    using var rsa = RSA.Create();
-                    rsa.ImportFromPem(json.GetProperty("private_key").GetString());
+                    var grant = connections.ReportsGrant();
+                    if (googleRevision != grant.Revision || !grant.SignedIn) return "Google account changed. Refresh and reconnect.";
+                    var options = await reader.Properties(connections,grant.Owner,stream,ct);
+                    if (options.Issue != null) return options.Issue;
+                    if (!options.Properties.Any(x => x.Id == account)) return "Select an accessible property.";
+                    if (stream == "Search" && !MatchesSite(account,filter)) return "Choose a canonical HTTPS page inside this property.";
+                    if (connections.ReportsGrant().Revision != grant.Revision) return "Google account changed. Refresh and reconnect.";
+                    credential = "";
+                    subject = grant.Owner;
                 }
-                catch (Exception) { return "Paste a valid Google service account JSON key."; }
+                else
+                {
+                    if (credential == "" && row != null) credential = Decode(row).Credential;
+                    try
+                    {
+                        if (credential.Length > 12000) return "Check the JSON key size.";
+                        var json = JsonSerializer.Deserialize<JsonElement>(credential);
+                        if (json.GetProperty("type").GetString() != "service_account" ||
+                            string.IsNullOrEmpty(json.GetProperty("client_email").GetString())) return "Use a service account key.";
+                        using var rsa = RSA.Create();
+                        rsa.ImportFromPem(json.GetProperty("private_key").GetString());
+                    }
+                    catch (Exception) { return "Paste a valid Google service account JSON key."; }
+                }
             }
             else
             {
@@ -85,7 +101,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 row = new() { TenantId = tenant.TenantId!.Value, Provider = key, ProtectedData = "" };
                 db.Add(row);
             }
-            Store(row, new(tenant.UserId!.Value, campaign, stream, account, filter, credential));
+            Store(row, new(tenant.UserId!.Value, campaign, stream, account, filter, credential, GoogleSubject: subject));
             row.Updated = DateTimeOffset.UnixEpoch;
         }
         db.Add(AuditEntry.Record(tenant.TenantId!.Value, tenant.UserId, remove ? "analytics.disconnect" : "analytics.connect",
@@ -94,6 +110,22 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
         catch (DbUpdateException) { return "Settings changed. Refresh and try again."; }
         return null;
     }
+
+    public static bool MatchesSite(string property,string filter)
+    {
+        if (!Uri.TryCreate(filter,UriKind.Absolute,out var page) || page.Scheme != "https" || page.UserInfo != "" || page.Fragment != "") return false;
+        if (property.StartsWith("sc-domain:",StringComparison.Ordinal))
+        {
+            var domain = property[10..];
+            return page.IdnHost.Equals(domain,StringComparison.OrdinalIgnoreCase) ||
+                page.IdnHost.EndsWith("." + domain,StringComparison.OrdinalIgnoreCase);
+        }
+        return Uri.TryCreate(property,UriKind.Absolute,out var site) && site.Scheme == page.Scheme &&
+            site.Authority == page.Authority && page.AbsolutePath.StartsWith(site.AbsolutePath,StringComparison.Ordinal);
+    }
+
+    private Task<string> GoogleAccess(AnalyticsFeed feed,CancellationToken ct) =>
+        feed.GoogleSubject is string subject ? reader.ReportsToken(connections,subject,ct) : reader.GoogleToken(feed.Credential,ct);
 
     public async Task Collect(string key, int revision, CancellationToken ct)
     {
@@ -106,7 +138,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
         var status = "";
         var alert = feed.Alert;
         var link = $"/marketing/collection?id={feed.Campaign}&stream={feed.Stream}";
-        var title = $"{feed.Stream} · {campaign?.Name}";
+        var title = $"{feed.Stream} Â· {campaign?.Name}";
         void Notify(string text) => db.Add(Notification.Create(row.TenantId, feed.Owner, NotificationKind.Automation,
             title[..Math.Min(100, title.Length)], text, link));
         if (campaign == null || tenant.Role != TenantRole.Admin) status = "Campaign or administrator unavailable.";
@@ -123,7 +155,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 string token = "", version = "";
                 if (missing.Length > 0)
                 {
-                    if (feed.Stream is "Website" or "Search") token = await reader.GoogleToken(feed.Credential,ct);
+                    if (feed.Stream is "Website" or "Search") token = await GoogleAccess(feed,ct);
                     else
                     {
                         var settings = connections.Read(feed.Stream);
@@ -149,7 +181,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 {
                     try
                     {
-                        if (token == "") token = await reader.GoogleToken(feed.Credential,ct);
+                        if (token == "") token = await GoogleAccess(feed,ct);
                         var snapshot = await reader.Keywords(feed,campaign.Start > start ? campaign.Start : start,
                             campaign.End < end ? campaign.End : end,token,ct);
                         feed = feed with { Keywords = snapshot };
@@ -168,6 +200,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
             {
                 status = e is HttpRequestException { StatusCode: { } code } ? $"Provider returned HTTP {(int)code}. Check permissions and quota."
                     : "Collection failed. Check account, credentials and provider settings.";
+                if (feed.GoogleSubject != null) status = "Google reporting unavailable. Reconnect the original account and check property access.";
                 if (status != feed.Status) Notify(status);
             }
         }

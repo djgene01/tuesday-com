@@ -12,17 +12,21 @@ namespace Tuesday.Web;
 public sealed class ChannelOAuth(HttpClient http)
 {
     public sealed record Choice(string Label, ConnectionValues Grant);
+    public const string Reports = "GoogleReports";
+    public const string AnalyticsScope = "https://www.googleapis.com/auth/analytics.readonly";
+    public const string SearchScope = "https://www.googleapis.com/auth/webmasters.readonly";
     private const string GmailSend = "https://www.googleapis.com/auth/gmail.send";
     private const string Microsoft = "https://login.microsoftonline.com/common/oauth2/v2.0/";
     private const string LinkedIn = "https://www.linkedin.com/oauth/v2/";
-    public static bool Supports(string p) => p is "Gmail" or "Outlook" or "Facebook" or "Instagram" or "WhatsApp" or "LinkedIn";
+    public static bool Supports(string p) => p is Reports or "Gmail" or "Outlook" or "Facebook" or "Instagram" or "WhatsApp" or "LinkedIn";
     public static bool Meta(string p) => p is "Facebook" or "Instagram" or "WhatsApp";
     public static string Name(string p) => p switch
     {
-        "Gmail" => "Google", "Outlook" => "Microsoft", "LinkedIn" => "LinkedIn", _ => "Facebook"
+        Reports or "Gmail" => "Google", "Outlook" => "Microsoft", "LinkedIn" => "LinkedIn", _ => "Facebook"
     };
     public static string Scopes(string p, bool organisation = false, bool insights = false) => p switch
     {
+        Reports => $"openid email {AnalyticsScope} {SearchScope}",
         "Gmail" => $"openid email {GmailSend}",
         "Outlook" => "offline_access User.Read Mail.Send",
         "LinkedIn" => organisation ? "openid profile w_organization_social" + (insights ? " rw_organization_admin" : "") : "openid profile w_member_social",
@@ -55,7 +59,7 @@ public sealed class ChannelOAuth(HttpClient http)
         if (Validate(p, app) != null) throw new InvalidOperationException();
         var endpoint = p switch
         {
-            "Gmail" => "https://accounts.google.com/o/oauth2/v2/auth",
+            Reports or "Gmail" => "https://accounts.google.com/o/oauth2/v2/auth",
             "Outlook" => Microsoft + "authorize",
             "LinkedIn" => LinkedIn + "authorization",
             _ => $"https://www.facebook.com/{app.Version}/dialog/oauth"
@@ -66,12 +70,12 @@ public sealed class ChannelOAuth(HttpClient http)
         };
         if (Meta(p) && app.LoginConfig != "") q["config_id"] = app.LoginConfig;
         else q["scope"] = Scopes(p, app.BusinessId != "", app.Insights);
-        if (p is "Gmail" or "Outlook")
+        if (p is Reports or "Gmail" or "Outlook")
         {
             q["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
             q["code_challenge_method"] = "S256";
-            q["prompt"] = p == "Gmail" ? "select_account consent" : "select_account";
-            if (p == "Gmail") q["access_type"] = "offline";
+            q["prompt"] = p is Reports or "Gmail" ? "select_account consent" : "select_account";
+            if (p is Reports or "Gmail") q["access_type"] = "offline";
         }
         return QueryHelpers.AddQueryString(endpoint, q);
     }
@@ -101,7 +105,7 @@ public sealed class ChannelOAuth(HttpClient http)
         string graph = $"https://graph.facebook.com/{app.Version}";
         var endpoint = p switch
         {
-            "Gmail" => "https://oauth2.googleapis.com/token",
+            Reports or "Gmail" => "https://oauth2.googleapis.com/token",
             "Outlook" => Microsoft + "token",
             "LinkedIn" => LinkedIn + "accessToken",
             _ => graph + "/oauth/access_token"
@@ -111,7 +115,7 @@ public sealed class ChannelOAuth(HttpClient http)
             ["client_id"] = app.ClientId, ["client_secret"] = app.ClientSecret,
             ["redirect_uri"] = redirect, ["code"] = code, ["grant_type"] = "authorization_code"
         };
-        if (p is "Gmail" or "Outlook") fields["code_verifier"] = verifier;
+        if (p is Reports or "Gmail" or "Outlook") fields["code_verifier"] = verifier;
         // Meta documents a server-only GET for these two exchanges. This dedicated
         // client has logging, cookies and automatic redirects disabled.
         async Task<JsonElement> MetaExchange(Dictionary<string, string> query) =>
@@ -134,6 +138,18 @@ public sealed class ChannelOAuth(HttpClient http)
         }
         else response = await Fetch(endpoint, ct, form: fields);
         var token = Required(response, "access_token");
+        if (p == Reports)
+        {
+            var scopes = Get(response,"scope").Split(' ');
+            if (!scopes.Contains(AnalyticsScope) && !scopes.Contains(SearchScope))
+                throw new InvalidOperationException("Missing reporting access.");
+            var identity = await Fetch("https://openidconnect.googleapis.com/v1/userinfo",ct,token);
+            var email = Get(identity,"email");
+            if (!ChannelGateway.Email(email) || !identity.GetProperty("email_verified").GetBoolean())
+                throw new InvalidOperationException("Unverified Google account.");
+            return [new(email,new() { Account = email, ClientId = app.ClientId, Owner = Required(identity,"sub"),
+                RefreshToken = Required(response,"refresh_token"), SignedIn = true })];
+        }
         if (p is "Gmail" or "Outlook")
         {
             var google = p == "Gmail";

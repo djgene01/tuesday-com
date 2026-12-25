@@ -107,6 +107,20 @@ public sealed class ConnectionStore(TuesdayDbContext db, ITenantContext tenant,
         return await Persist(provider, revision, value, action, ct);
     }
 
+    private string ReportsKey => tenant.IsResolved && tenant.Role == TenantRole.Admin && tenant.UserId is Guid user
+        ? $"reports:{user:N}" : throw new UnauthorizedAccessException();
+
+    public ConnectionValues ReportsGrant()
+    {
+        var key = ReportsKey;
+        return Read(tenant.TenantId!.Value,key);
+    }
+
+    public Task<string?> DisconnectReports(int revision,CancellationToken ct) => SaveReports(revision,null,ct);
+
+    internal Task<string?> SaveReports(int revision,ConnectionValues? grant,CancellationToken ct) =>
+        Persist(ReportsKey,revision,grant ?? new(),grant == null ? "disconnected" : "linked",ct);
+
     public ConnectionValues OAuthApp(string provider)
     {
         if (!tenant.IsResolved || tenant.Role != TenantRole.Admin || !ChannelOAuth.Supports(provider))

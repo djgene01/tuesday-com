@@ -8,13 +8,13 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Tuesday.Web;
 
 public sealed record AnalyticsFeed(Guid Owner, Guid Campaign, string Stream, string Account, string Filter,
-    string Credential, string Status = "Waiting for first collection", DateOnly? Alert = null, SearchSnapshot? Keywords = null)
+    string Credential, string Status = "Waiting for first collection", DateOnly? Alert = null, SearchSnapshot? Keywords = null, string? GoogleSubject = null)
 {
     public string Source => "Auto " + Stream + " " + Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(Account + "\n" + Filter)))[..12];
 }
 
-public sealed class AnalyticsReader(HttpClient http)
+public sealed partial class AnalyticsReader(HttpClient http)
 {
     private async Task<JsonElement> Fetch(HttpRequestMessage request, CancellationToken ct)
     {

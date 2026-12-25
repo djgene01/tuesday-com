@@ -13,7 +13,7 @@ public sealed class OAuthSessions : IDisposable
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
     public sealed record Pending(Guid Company, Guid Admin, string Provider, int AppRevision, int Revision,
-        string Callback, string State, string Verifier, List<ChannelOAuth.Choice>? Choices = null);
+        string Callback, string State, string Verifier, List<ChannelOAuth.Choice>? Choices = null, Guid? Campaign = null);
     private static string Key() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     public static string ReturnUrl(HttpContext http, string provider) =>
         $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}/integrations/oauth/{provider}/callback";
@@ -30,12 +30,12 @@ public sealed class OAuthSessions : IDisposable
         http.Response.Cookies.Append(Cookie(pending.Provider), key, Options(http));
     }
 
-    public string Begin(HttpContext http, ITenantContext tenant, string provider, ConnectionValues app, int revision)
+    public string Begin(HttpContext http, ITenantContext tenant, string provider, ConnectionValues app, int revision, Guid? campaign = null)
     {
         if (!tenant.IsResolved || tenant.Role != TenantRole.Admin || tenant.UserId == null || !ChannelOAuth.Supports(provider))
             throw new UnauthorizedAccessException();
         var pending = new Pending(tenant.TenantId!.Value, tenant.UserId.Value, provider, app.Revision, revision,
-            ReturnUrl(http, provider), Key(), Key());
+            ReturnUrl(http, provider), Key(), Key(), Campaign: campaign);
         var url = ChannelOAuth.Authorize(provider, app, pending.Callback, pending.State, pending.Verifier);
         Put(http, pending);
         return url;
@@ -72,15 +72,18 @@ public sealed class OAuthSessions : IDisposable
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         if (!ChannelOAuth.Supports(provider) || (!http.Request.IsHttps && !env.IsDevelopment()))
             return Results.BadRequest();
-        IResult Finish(string status) => Results.LocalRedirect($"/integrations/settings?provider={provider}&oauth={status}");
+        var reports = provider == ChannelOAuth.Reports;
         var q = http.Request.Query;
         var pending = sessions.Find(http, tenant, provider, true, q["state"].ToString());
+        IResult Finish(string status) => Results.LocalRedirect(reports
+            ? $"/integrations/google?oauth={status}" + (pending?.Campaign is Guid id ? $"&id={id}" : "")
+            : $"/integrations/settings?provider={provider}&oauth={status}");
         if (pending == null || pending.Choices != null) return Finish("expired");
         if (q.ContainsKey("error")) return Finish("declined");
         if (q["code"].Count != 1 || q["code"].ToString() is not { Length: > 0 and <= 8192 } code)
             return Finish("failed");
         var app = store.OAuthApp(provider);
-        if (app.Revision != pending.AppRevision || store.Read(provider).Revision != pending.Revision)
+        if (app.Revision != pending.AppRevision || (reports ? store.ReportsGrant() : store.Read(provider)).Revision != pending.Revision)
             return Finish("changed");
         try
         {
@@ -88,6 +91,12 @@ public sealed class OAuthSessions : IDisposable
             timeout.CancelAfter(TimeSpan.FromSeconds(40));
             var choices = await oauth.ExchangeAsync(provider, app, pending.Callback, code, pending.Verifier, timeout.Token);
             if (choices.Count == 0) return Finish("empty");
+            if (reports)
+            {
+                if (store.OAuthApp(provider).Revision != pending.AppRevision) return Finish("changed");
+                var issue = await store.SaveReports(pending.Revision,choices.Single().Grant,timeout.Token);
+                return Finish(issue == null ? "connected" : "changed");
+            }
             sessions.Put(http, pending with { Choices = choices, State = Key(), Verifier = "" });
             return Finish("review");
         }

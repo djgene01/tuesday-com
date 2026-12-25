@@ -8,6 +8,7 @@
 @inject TuesdayDbContext Db
 @inject AnalyticsCollection Collector
 @inject ConnectionStore Connections
+@inject AnalyticsReader Reader
 @inject NavigationManager Nav
 
 <PageTitle>Daily collection · Tuesday</PageTitle>
@@ -32,6 +33,43 @@
                 <h2>@stream</h2>
                 <p>@(current?.Status ?? (revision > 0 ? "Unreadable settings. Disconnect and reconnect." : "Not connected"))</p>
                 @if (error != null) { <p role="alert">@error</p> }
+                @if (stream is "Website" or "Search")
+                {
+                    <GoogleConnect Campaign="campaign.Id" Connected="google.SignedIn" />
+                    @if (google.SignedIn)
+                    {
+                        <p>@google.Account · <a href="/integrations/google">Manage connection</a></p>
+                        @if (options?.Issue != null) { <p role="alert">@options.Issue</p> }
+                        @if (options is { Properties.Length: > 0 } || Http.Request.Method == "POST")
+                        {
+                            <EditForm Model="model" FormName="googleFeed" OnSubmit="SaveGoogle" method="post">
+                                <input type="hidden" name="version" value="@revision" />
+                                <input type="hidden" name="grant" value="@google.Revision" />
+                                <label>@(stream == "Website" ? "GA4 property" : "Search Console site")
+                                    <select name="account" required>
+                                        <option value="">Select a property</option>
+                                        @foreach (var item in options?.Properties ?? [])
+                                        { <option value="@item.Id" selected="@(current?.Account == item.Id)">@item.Label</option> }
+                                    </select>
+                                </label>
+                                <label>@(stream == "Website" ? "Exact session campaign name" : "Canonical HTTPS landing page")
+                                    <input required name="filter" value="@(current?.Filter ?? (stream == "Website" ? campaign.Name : ""))" />
+                                </label>
+                                <button class="primary">@(revision > 0 ? "Replace feed with Google" : "Save and collect")</button>
+                            </EditForm>
+                        }
+                    }
+                    @if (revision > 0)
+                    {
+                        <p>Saved source · @(current?.GoogleSubject == null ? "Service account" : "Google OAuth") · @current?.Account</p>
+                        <EditForm Model="model" FormName="removeFeed" method="post" OnSubmit="Save">
+                            <input type="hidden" name="version" value="@revision" />
+                            <button class="outline" name="action" value="remove">Disconnect feed</button>
+                        </EditForm>
+                    }
+                }
+                <details open="@(stream is not ("Website" or "Search"))">
+                <summary>@(stream is "Website" or "Search" ? "Advanced · service account key" : "Account settings")</summary>
                 <EditForm FormName="collection" method="post" Model="model" OnSubmit="Save">
                     <input type="hidden" name="version" value="@revision" />
                     @if (stream is "Website" or "Search")
@@ -55,14 +93,18 @@
                     }
                     <div class="actions">
                         <button class="primary" name="action" value="save">Save and collect</button>
-                        @if (revision > 0) { <button class="outline" name="action" value="remove">Disconnect</button> }
+                        @if (revision > 0 && stream is not ("Website" or "Search")) { <button class="outline" name="action" value="remove">Disconnect</button> }
                     </div>
                 </EditForm>
+                </details>
             </article>
             <article>
                 <h2>How to connect</h2>
                 @if (stream is "Website" or "Search")
                 {
+                    <p>Connect Google and choose the property. For GA4, match the campaign name exactly to your tracking links. For Search Console, enter the full HTTPS page inside the selected property.</p>
+                    <a href="/integrations/google?id=@campaign.Id">Google reporting settings →</a>
+                    <h3>Optional service account setup</h3>
                     <ol>
                         <li>In Google Cloud, enable the @(stream == "Website" ? "Google Analytics Data API" : "Google Search Console API") and create a service account.</li>
                         <li>Grant its email read access to the property. Create a JSON key under Service accounts → Keys and paste it here. Tuesday encrypts the key.</li>
@@ -92,6 +134,8 @@
     private readonly object model = new();
     private Campaign? campaign;
     private AnalyticsFeed? current;
+    private ConnectionValues google = new();
+    private GoogleOptions? options;
     private string stream = "Website", account = "";
     private string? error;
     private int revision;
@@ -109,6 +153,22 @@
         if (Stream != null && CampaignIntelligence.Streams.Contains(Stream)) stream = Stream;
         (current, revision) = await Collector.Current(campaign.Id, stream);
         if (stream is not ("Website" or "Search")) account = Connections.Read(stream).Account;
+        else
+        {
+            google = Connections.ReportsGrant();
+            if (google.SignedIn && Http.Request.Method == "GET")
+                options = await Reader.Properties(Connections,google.Owner,stream,Http.RequestAborted);
+        }
+    }
+    private async Task SaveGoogle()
+    {
+        if (campaign == null || !google.SignedIn) return;
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["version"],out var version) || !int.TryParse(form["grant"],out var grant)) return;
+        error = await Collector.Configure(campaign.Id,stream,version,form["account"].ToString(),form["filter"].ToString().Trim(),
+            "",false,false,grant,Http.RequestAborted);
+        if (error == null) Nav.NavigateTo($"/marketing/collection?id={campaign.Id}&stream={stream}");
+        else options = await Reader.Properties(Connections,google.Owner,stream,Http.RequestAborted);
     }
     private async Task Save()
     {

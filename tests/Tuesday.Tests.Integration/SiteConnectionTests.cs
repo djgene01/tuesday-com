@@ -393,6 +393,7 @@ public class SiteConnectionTests : IDisposable
             Assert.Equal("Bearer fixture-token", request.Headers.Authorization!.ToString());
             return provider switch
             {
+                ChannelOAuth.Reports => Reply(new { email = "reports@example.com", sub = "person", email_verified = true }),
                 "Gmail" => Reply(new { email = "sales@example.com", email_verified = true }),
                 "Outlook" => Reply(new { mail = "sales@example.com" }),
                 "LinkedIn" => Reply(new { name = "Example", sub = "xyz" }),
@@ -406,6 +407,86 @@ public class SiteConnectionTests : IDisposable
         {
             Content = System.Net.Http.Json.JsonContent.Create(data)
         };
+    }
+
+    [Fact]
+    public async Task ReportsCallbackBindsAdminAndRefreshesOnlyForOriginalAccount()
+    {
+        const string p = ChannelOAuth.Reports;
+        using var sessions = new OAuthSessions();
+        Assert.Null(await store.RegisterAsync(p,0,new() { ClientId = "demo.apps.googleusercontent.com", ClientSecret = Key },default));
+        var start = new DefaultHttpContext();
+        start.Request.Scheme = "https";
+        start.Request.Host = new HostString("portal.example");
+        var url = sessions.Begin(start,tenant,p,store.OAuthApp(p),0);
+        var q = QueryHelpers.ParseQuery(new Uri(url).Query);
+        Assert.Equal("offline",q["access_type"]);
+        Assert.Equal("S256",q["code_challenge_method"]);
+        Assert.DoesNotContain("gmail",url);
+        var callback = new DefaultHttpContext();
+        callback.Request.Scheme = "https";
+        callback.Request.Host = start.Request.Host;
+        callback.Request.Headers.Cookie = start.Response.Headers.SetCookie.Single()!.Split(';')[0];
+        callback.Request.QueryString = new QueryString("?state=" + q["state"] + "&code=demo");
+        var handler = new SimulatedProvider(p);
+        using var client = new HttpClient(handler);
+        var env = WebApplication.CreateBuilder().Environment;
+        for (var i = 0; i < 2; i++)
+            await OAuthSessions.CallbackAsync(p,callback,tenant,store,new ChannelOAuth(client),sessions,env);
+        Assert.Equal(2,handler.Calls);
+        var grant = store.ReportsGrant();
+        Assert.Equal("person",grant.Owner);
+        Assert.All(db.IntegrationSettings,x => Assert.DoesNotContain("refresh-fixture",x.ProtectedData));
+        using var api = new HttpClient(new ReportingApi());
+        var reader = new AnalyticsReader(api);
+        Assert.Equal("123",Assert.Single((await reader.Properties(store,"person","Website",default)).Properties).Id);
+        Assert.Single((await reader.Properties(store,"person","Search",default)).Properties);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReportsToken(store,"different",default));
+        var campaign = new Campaign { TenantId = company, Start = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-20),
+            End = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(5) };
+        db.Add(campaign);
+        await db.SaveChangesAsync();
+        var collector = new AnalyticsCollection(db,tenant,store,new EphemeralDataProtectionProvider(),reader);
+        Assert.NotNull(await collector.Configure(campaign.Id,"Website",0,"999","launch","",false,false,grant.Revision));
+        Assert.Null(await collector.Configure(campaign.Id,"Website",0,"123","launch","",false,false,grant.Revision));
+        await collector.Collect(AnalyticsCollection.Key(campaign.Id,"Website"),1,default);
+        Assert.Equal(14,await db.Set<CampaignDay>().CountAsync());
+        tenant.Clear();
+        tenant.Resolve(company,Guid.NewGuid(),TenantRole.Admin);
+        Assert.False(store.ReportsGrant().SignedIn);
+        tenant.Clear();
+        tenant.Resolve(company,admin,TenantRole.Admin);
+        Assert.Null(await store.DisconnectReports(grant.Revision,default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReportsToken(store,"person",default));
+    }
+
+    [Fact]
+    public void SearchPropertyMustContainThePage()
+    {
+        Assert.True(AnalyticsCollection.MatchesSite("sc-domain:example.org","https://www.example.org/demo"));
+        Assert.False(AnalyticsCollection.MatchesSite("sc-domain:example.org","https://badexample.org/demo"));
+        Assert.False(AnalyticsCollection.MatchesSite("https://example.org/one/","https://example.org/two/"));
+    }
+
+    private sealed class ReportingApi : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            static HttpResponseMessage Reply(object value) => new() { Content = System.Net.Http.Json.JsonContent.Create(value) };
+            if (request.RequestUri!.Host == "oauth2.googleapis.com")
+            {
+                Assert.Contains("refresh_token=refresh-fixture",await request.Content!.ReadAsStringAsync(ct));
+                return Reply(new { access_token = "fresh" });
+            }
+            Assert.Equal("Bearer fresh",request.Headers.Authorization!.ToString());
+            if (request.RequestUri.Host == "analyticsadmin.googleapis.com")
+                return Reply(new { accountSummaries = new[] { new { propertySummaries = new[] {
+                    new { property = "properties/123", displayName = "Demo" } } } } });
+            if (request.RequestUri.Host == "analyticsdata.googleapis.com")
+                return Reply(new { rows = new[] { new { metricValues = new[] { new { value = "10" } } } } });
+            return Reply(new { siteEntry = new[] { new { siteUrl = "sc-domain:example.org", permissionLevel = "siteOwner" },
+                new { siteUrl = "sc-domain:other.org", permissionLevel = "siteUnverifiedUser" } } });
+        }
     }
 
     private sealed class Route : HttpMessageHandler

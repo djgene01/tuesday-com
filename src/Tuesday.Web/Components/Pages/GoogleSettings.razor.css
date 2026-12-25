@@ -1,0 +1,13 @@
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);gap:20px;align-items:start}
+.google article{padding:24px;margin-bottom:16px;overflow-wrap:anywhere}
+.google small{font-weight:700;color:#665598;letter-spacing:.09em}
+.google h2,summary{font-size:20px;margin:12px 0;font-weight:650}
+.google header small{color:#eeeaff}
+summary{cursor:pointer}
+li{margin-bottom:10px}
+.entry{display:flex;flex-wrap:wrap;gap:14px;padding:14px 0;border-top:1px solid #e4e2ed}
+.entry strong{flex:1}
+code{display:block;background:#f2f0fa;padding:12px;border-radius:8px;user-select:all}
+.google label{display:block;margin:14px 0}
+.google input{width:100%}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}

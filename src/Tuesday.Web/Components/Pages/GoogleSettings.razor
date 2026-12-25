@@ -1,0 +1,117 @@
+@page "/integrations/google"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@using Microsoft.EntityFrameworkCore
+@using Tuesday.Domain.Workspaces
+@inject Tuesday.Infrastructure.Persistence.TuesdayDbContext Db
+@inject ConnectionStore Store
+@inject NavigationManager Nav
+@inject IWebHostEnvironment Environment
+
+<PageTitle>Google reporting · Tuesday</PageTitle>
+<div class="hub google">
+    <header><div><small>INTEGRATIONS · READ ONLY</small><h1>Google reporting</h1></div>
+        <a class="outline" href="/growth/seo">Growth &amp; SEO →</a></header>
+    @if (message != null) { <article role="status">@message</article> }
+    <div class="grid">
+        <section>
+            <article>
+                <small>YOUR GOOGLE ACCOUNT</small>
+                <h2>@(linked ? grant.Account : "Analytics & Search Console")</h2>
+                <p>Choose the account that can read your properties. Grant both reporting permissions to use both services. Tuesday can refresh reporting access while you are away.</p>
+                @if (!secure) { <p>Use HTTPS to connect Google.</p> }
+                else if (ready) { <GoogleConnect Campaign="Id" Connected="grant.SignedIn" /> }
+                else { <p>Complete the Google Cloud setup first.</p> }
+                @if (grant.SignedIn)
+                {
+                    <EditForm Model="model" method="post" FormName="unlinkReports" OnSubmit="Disconnect">
+                        <input type="hidden" name="revision" value="@grant.Revision" />
+                        <p>Disconnecting removes your saved Google reporting access from Tuesday. Linked feeds stop refreshing until you reconnect the same account. History stays available.</p>
+                        <button class="outline">Disconnect reporting</button>
+                    </EditForm>
+                }
+            </article>
+            @if (linked)
+            {
+                <article>
+                    <small>CAMPAIGN SOURCES</small>
+                    <h2>Choose a campaign and service</h2>
+                    <p>Select a property, confirm the campaign name or landing page and save each feed once. Changing Google accounts will pause feeds linked to the previous identity.</p>
+                    @if (campaigns.Length == 0) { <a href="/marketing?view=campaign">Create a campaign →</a> }
+                    @foreach (var c in campaigns)
+                    {
+                        <div class="entry"><strong>@c.Name</strong>
+                            <a href="/marketing/collection?id=@c.Id&stream=Website">Analytics</a>
+                            <a href="/marketing/collection?id=@c.Id&stream=Search">Search Console</a>
+                        </div>
+                    }
+                </article>
+            }
+        </section>
+        <article>
+            <small>ONE-TIME COMPANY SETUP</small>
+            <details open="@(!ready)">
+                <summary>Google Cloud registration</summary>
+                <ol>
+                    <li>In <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noreferrer">Google Cloud</a>, enable Google Analytics Admin API, Google Analytics Data API and Google Search Console API.</li>
+                    <li>Configure the consent screen in Google Auth Platform. Add the read-only scopes <code>https://www.googleapis.com/auth/analytics.readonly</code> and <code>https://www.googleapis.com/auth/webmasters.readonly</code>. If testing, add your Google email as a test user.</li>
+                    <li>Create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Web application client</a>. Add this exact authorised redirect URI.</li>
+                </ol>
+                <code>@OAuthSessions.ReturnUrl(Http,ChannelOAuth.Reports)</code>
+                @if (secure)
+                {
+                    <EditForm Model="model" method="post" FormName="registerReports" OnSubmit="Register">
+                        <input type="hidden" name="revision" value="@app.Revision" />
+                        <label>Client ID<input name="client" value="@app.ClientId" required maxlength="512" /></label>
+                        <label>Client secret<input name="secret" type="password" autocomplete="new-password" placeholder="@(ready ? "Leave blank to keep the current secret" : "From the web client")" /></label>
+                        <p>Changing the client ID requires every connected admin to reconnect.</p>
+                        <button class="primary">Save Google app</button>
+                    </EditForm>
+                }
+            </details>
+        </article>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public Guid? Id { get; set; }
+    private readonly object model = new();
+    private ConnectionValues app = new(), grant = new();
+    private Campaign[] campaigns = [];
+    private bool ready, linked, secure;
+    private string? message;
+    protected override async Task OnInitializedAsync()
+    {
+        secure = Http.Request.IsHttps || Environment.IsDevelopment();
+        app = Store.OAuthApp(ChannelOAuth.Reports);
+        grant = Store.ReportsGrant();
+        ready = ChannelOAuth.Validate(ChannelOAuth.Reports,app) == null;
+        linked = ready && grant.SignedIn && grant.ClientId == app.ClientId;
+        message = Http.Request.Query["oauth"].ToString() switch
+        {
+            "declined" => "Google consent was cancelled. Your existing settings are unchanged.",
+            "failed" => "Connection failed. Check the client secret, redirect URI and reporting permissions, then reconnect.",
+            "expired" or "changed" => "The request expired or settings changed. Connect again.",
+            "connected" when linked => "Google connected. Choose a campaign below.",
+            "saved" => "App saved. Connect your account to continue.",
+            _ => null
+        };
+        if (linked) campaigns = await Db.Set<Campaign>().AsNoTracking().OrderByDescending(c => c.Id == Id)
+            .ThenByDescending(c => c.End).ToArrayAsync();
+    }
+    private async Task Register()
+    {
+        var f = await Http.Request.ReadFormAsync();
+        if (!secure || !int.TryParse(f["revision"],out var rev)) return;
+        message = await Store.RegisterAsync(ChannelOAuth.Reports,rev,new() { ClientId = f["client"].ToString().Trim(),
+            ClientSecret = f["secret"].ToString().Trim() },Http.RequestAborted);
+        if (message == null) Nav.NavigateTo("/integrations/google?oauth=saved");
+    }
+    private async Task Disconnect()
+    {
+        var f = await Http.Request.ReadFormAsync();
+        if (!secure || !int.TryParse(f["revision"],out var rev)) return;
+        message = await Store.DisconnectReports(rev,Http.RequestAborted);
+        if (message == null) Nav.NavigateTo("/integrations/google");
+    }
+}

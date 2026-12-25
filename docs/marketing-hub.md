@@ -50,7 +50,7 @@ Open **Marketing → Intelligence**, select a campaign, click **View campaign**,
 | Instagram | Linked professional account with instagram_manage_insights | Views and total interactions |
 | LinkedIn | Organisation with rw_organization_admin and approved API access | Organic impressions and the sum of clicks, likes, comments and shares |
 
-For Google, create a dedicated service account in Google Cloud and paste its JSON key only into the admin form. Tuesday encrypts it with tenant and source specific data protection. Keep the key ring persistent. Disconnect stops future collection and removes the saved configuration. Revoke unused keys in Google Cloud.
+For Google, use [Connect Google](growth.md#google-reporting) to choose properties with OAuth. For the advanced alternative, create a dedicated service account in Google Cloud and paste its JSON key only into the admin form. Tuesday encrypts it with tenant and source specific data protection. Keep the key ring persistent. Disconnect stops future collection and removes the saved configuration. Revoke unused keys in Google Cloud.
 
 For social reporting, enable the integration, select the optional analytics permissions in OAuth settings and sign in again if necessary. Update Meta Business Login configuration separately when applicable. Social requests use UTC day boundaries. Only confirm dedicated accounts. These totals include all account activity for the day. Shared accounts need campaign-specific imports. LinkedIn personal profiles are unsupported.
 

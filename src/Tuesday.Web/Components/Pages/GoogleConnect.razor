@@ -1,0 +1,44 @@
+@using Tuesday.Domain.Tenancy
+@inject Tuesday.Application.Tenancy.ITenantContext Tenant
+@inject OAuthSessions Sessions
+@inject ConnectionStore Store
+@inject IWebHostEnvironment Environment
+
+@if (ready)
+{
+    <div class="oauth-box">
+        @if (destination == null)
+        {
+            <EditForm Model="model" FormName="googleBegin" OnSubmit="Begin" method="post">
+                <button class="primary">@(Connected ? "Reconnect Google" : "Connect Google")</button>
+            </EditForm>
+        }
+        else
+        {
+            <a class="primary" href="@destination" data-provider-signin rel="noreferrer">Continue to Google →</a>
+        }
+    </div>
+}
+else
+{
+    <a href="/integrations/google">Set up Google reporting →</a>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [Parameter] public Guid? Campaign { get; set; }
+    [Parameter] public bool Connected { get; set; }
+    private readonly object model = new();
+    private bool ready;
+    private string? destination;
+    protected override void OnInitialized() => ready = Tenant.Role == TenantRole.Admin &&
+        (Http.Request.IsHttps || Environment.IsDevelopment()) &&
+        ChannelOAuth.Validate(ChannelOAuth.Reports,Store.OAuthApp(ChannelOAuth.Reports)) == null;
+    private void Begin()
+    {
+        if (!ready) return;
+        Http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        destination = Sessions.Begin(Http,Tenant,ChannelOAuth.Reports,Store.OAuthApp(ChannelOAuth.Reports),
+            Store.ReportsGrant().Revision,Campaign);
+    }
+}
