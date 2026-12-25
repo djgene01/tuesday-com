@@ -89,3 +89,20 @@ nav[aria-label=Primary] li:has(a[href="/academy"]){display:none}
 .ac-progress{width:100%}.ac-hero svg{opacity:.28;width:82%}.ac-hero div{max-width:none}.ac-hero p{color:white}
 .ac-panel,.academy .ac-card{padding:18px}.ac-index{padding:10px}.ac-detail h2{font-size:22px}.ac-tools input{width:100%}.ac-tabs button{padding:7px 12px}
 }
+
+.ac-path{display:flex;flex-direction:column;gap:14px;border-top:4px solid #795ade}
+.ac-path a:not(.ac-button){display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.ac-path time{color:#68627e}
+.ac-path .ac-button{align-self:flex-start;margin-top:auto}
+.ac-confirm,.ac-quiz [data-certificate]:not([hidden]){display:block;margin:14px 0}
+.ac-confirm input{accent-color:#6545d1}
+.ac-award{max-width:1000px;margin:3vw auto;padding:20px;font:18px/1.5 Outfit,sans-serif;color:#241b46}
+.ac-award nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+.ac-award button{background:#5538bd;color:white;padding:10px 18px;border-radius:12px}
+.ac-award article{text-align:center;background:white;border:8px double #7558c9;padding:clamp(20px,5vw,72px) 20px;overflow-wrap:anywhere}
+.ac-award strong,.ac-award footer{font-size:14px;letter-spacing:.09em;text-transform:uppercase;color:#51477b}
+.ac-award h1{font-size:clamp(28px,5vw,54px);font-weight:600;letter-spacing:-.035em;margin:25px 0}
+.ac-award h2{font-size:36px;font-weight:550;color:#5435ae;margin:14px 0}
+.ac-award h3{font-size:27px;font-weight:600;margin:20px 0 10px}
+.ac-award footer{margin-top:45px}
+@media print{.ac-award nav{display:none}.ac-award{margin:0;padding:0}.ac-award article{break-inside:avoid;padding:30px}}

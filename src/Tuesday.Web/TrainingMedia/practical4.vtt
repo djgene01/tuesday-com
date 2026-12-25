@@ -1,0 +1,243 @@
+WEBVTT
+
+1
+00:00:04.867 --> 00:00:07.517
+We'll measure whether the
+payroll campaign attracts
+
+2
+00:00:07.537 --> 00:00:10.567
+enquiries. Sign in as an administrator.
+
+3
+00:00:10.587 --> 00:00:12.067
+Open Integrations,
+
+4
+00:00:12.087 --> 00:00:14.087
+then Google reporting.
+
+5
+00:00:14.107 --> 00:00:16.147
+If you already see Connect Google,
+
+6
+00:00:16.167 --> 00:00:18.827
+your company has completed
+the first setup.
+
+7
+00:00:18.847 --> 00:00:20.847
+You can move straight
+to the account step.
+
+8
+00:00:23.033 --> 00:00:24.493
+For a new company,
+
+9
+00:00:24.513 --> 00:00:27.453
+expand Google Cloud registration.
+
+10
+00:00:27.473 --> 00:00:30.293
+Open Google Cloud in another tab.
+
+11
+00:00:30.313 --> 00:00:32.533
+Select the project for Tuesday.
+
+12
+00:00:32.553 --> 00:00:34.993
+In the API library,
+
+13
+00:00:35.013 --> 00:00:37.133
+enable Analytics Admin,
+
+14
+00:00:37.153 --> 00:00:38.493
+Analytics Data,
+
+15
+00:00:38.513 --> 00:00:40.413
+and Search Console.
+
+16
+00:00:40.433 --> 00:00:43.113
+The first service finds your properties.
+
+17
+00:00:43.133 --> 00:00:44.853
+The other two read reports.
+
+18
+00:00:47.067 --> 00:00:48.927
+In Google Auth Platform,
+
+19
+00:00:48.947 --> 00:00:51.007
+configure the consent screen.
+
+20
+00:00:51.027 --> 00:00:54.827
+Copy the two read only
+scopes shown in Tuesday.
+
+21
+00:00:54.847 --> 00:00:58.827
+One covers Analytics, and the
+other covers Search Console.
+
+22
+00:00:58.847 --> 00:01:00.727
+If your app is still in testing,
+
+23
+00:01:00.747 --> 00:01:03.287
+add the email address
+you'll use to connect.
+
+24
+00:01:05.500 --> 00:01:09.340
+Create a web application
+client in Google Cloud.
+
+25
+00:01:09.360 --> 00:01:13.960
+Copy the entire redirect address
+from your live Tuesday page.
+
+26
+00:01:13.980 --> 00:01:18.040
+Paste it into the authorised
+redirect addresses in Google.
+
+27
+00:01:18.060 --> 00:01:21.500
+The example on screen
+is a training address.
+
+28
+00:01:21.520 --> 00:01:23.300
+Use your own portal's address,
+
+29
+00:01:23.320 --> 00:01:25.720
+including the final callback path.
+
+30
+00:01:27.933 --> 00:01:30.993
+Copy the client identifier
+and secret into the matching
+
+31
+00:01:31.013 --> 00:01:32.973
+fields in Tuesday.
+
+32
+00:01:32.993 --> 00:01:35.253
+Select Save Google app.
+
+33
+00:01:35.273 --> 00:01:38.473
+Never put the secret into
+an agent conversation.
+
+34
+00:01:38.493 --> 00:01:41.413
+This registration
+belongs to the company.
+
+35
+00:01:41.433 --> 00:01:45.193
+Each administrator still connects
+their own Google account.
+
+36
+00:01:47.400 --> 00:01:49.200
+Select Connect Google.
+
+37
+00:01:49.220 --> 00:01:52.040
+Choose the account that can
+see the website reports.
+
+38
+00:01:52.060 --> 00:01:54.320
+Approve both reporting permissions.
+
+39
+00:01:54.340 --> 00:01:56.220
+When Tuesday opens again,
+
+40
+00:01:56.240 --> 00:01:57.880
+check the email address.
+
+41
+00:01:57.900 --> 00:01:59.560
+If a property is missing,
+
+42
+00:01:59.580 --> 00:02:03.380
+confirm you're using the right
+account before changing the campaign.
+
+43
+00:02:05.567 --> 00:02:07.747
+Find the campaign in the list.
+
+44
+00:02:07.767 --> 00:02:11.047
+Choose Analytics, then select
+the property that belongs to
+
+45
+00:02:11.067 --> 00:02:14.787
+your website. Check the session
+campaign name against your
+
+46
+00:02:14.807 --> 00:02:18.587
+tracking link. If that name
+differs from the campaign title
+
+47
+00:02:18.607 --> 00:02:19.987
+in Tuesday,
+
+48
+00:02:20.007 --> 00:02:21.627
+use the value from the link.
+
+49
+00:02:23.833 --> 00:02:25.633
+Save the Analytics feed.
+
+50
+00:02:25.653 --> 00:02:29.053
+Return to Google reporting and
+choose Search Console for the
+
+51
+00:02:29.073 --> 00:02:30.653
+same campaign.
+
+52
+00:02:30.673 --> 00:02:32.593
+Select the verified site,
+
+53
+00:02:32.613 --> 00:02:36.293
+then enter the full secure
+address of the landing page.
+
+54
+00:02:36.313 --> 00:02:38.253
+Save the second feed.
+
+55
+00:02:38.273 --> 00:02:41.893
+Open daily collection to check
+the status of each connection.

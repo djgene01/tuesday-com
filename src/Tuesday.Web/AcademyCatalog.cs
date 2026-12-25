@@ -7,10 +7,12 @@ public sealed record AcademyLesson(string Id, string Path, string Title, string 
     string Explanation, int? Clip = null)
 {
     public string Url => "/academy?lesson=" + Id;
-    public string Duration => Id == "welcome" ? "6:25 video" : "2 min guide";
+    public int Seconds => AcademyCatalog.Length(Id);
+    public bool Practical => Seconds > 0 && Id != "welcome";
+    public string Duration => Seconds > 0 ? $"{Seconds/60}:{Seconds%60:00} video" : "2 min guide";
 }
 
-public static class AcademyCatalog
+public static partial class AcademyCatalog
 {
     public static readonly (double Start, string Name)[] Chapters =
     [
@@ -32,6 +34,60 @@ public static class AcademyCatalog
             "Sam wants a demo before Friday. Which update will help the next person?",
             ["Sam called.", "Arrange something soon.", "Alex to confirm a demo time with Sam by Thursday morning."], 2,
             "A useful handover names an owner, a specific action and a deadline.", 0),
+        new("practical1", "Customer journey", "Your first enquiry",
+            "Plan a payroll demo, record a conversation and set a follow-up.",
+            "/sales", "Open Sales",
+            ["Use a fictional company on a training board. Assign one person and a deadline to the demo.",
+             "Draft a CRM note with the customer’s request and the promised call date.",
+             "Identify the reminder date and the expected close date on the deal."],
+            "You promised to call on Friday. The sale may close next month. Where does Friday go?",
+            ["Expected close date", "Follow-up date", "Subscription renewal date"], 1,
+            "A follow-up records the promised contact. The expected close date belongs in the forecast."),
+        new("practical2", "Customer journey", "Build a campaign",
+            "Turn an approved feature into a campaign, an image and a reviewed post.",
+            "/marketing", "Open Marketing",
+            ["Find an approved product fact and identify its supporting document.",
+             "Write a brief with one audience and a demo invitation. Check the image and booking link.",
+             "Identify the reviewer and locate the outbox. Keep practice work in draft."],
+            "The calendar shows a planned post. What confirms the delivery outcome?",
+            ["Approval alone", "A date on the calendar", "The provider response in the outbox"], 2,
+            "Review, scheduling and provider acceptance are separate steps. Check the outbox before retrying."),
+        new("practical3", "Connections", "Run your AI team",
+            "Choose Hermes experts and review MCP, partner and publishing permissions.",
+            "/agents", "Open Experts",
+            ["Choose a specialist and find the model setting.",
+             "Write a single recurring assignment and list the minimum permissions it needs.",
+             "Locate the separate publishing controls without granting new access."],
+            "An assistant only needs a growth report. Which access should you start with?",
+            ["Read-only MCP access", "Management and publishing", "A shared administrator password"], 0,
+            "A read-only token can retrieve reports without permitting record changes or publication."),
+        new("practical4", "Connections", "Connect Google reporting",
+            "Register the web client and match Analytics and Search Console feeds to a campaign.",
+            "/integrations/google", "Open Google reporting",
+            ["Find the redirect address in your own Google reporting settings. Ignore the sample localhost address.",
+             "Identify the GA4 property and the campaign name used in your tracking links.",
+             "Identify the Search Console property and canonical HTTPS page. No credentials are needed for this exercise."],
+            "Which redirect URI should you register in Google Cloud?",
+            ["The local example from the video", "The exact URI displayed by your live Tuesday portal", "The campaign landing page"], 1,
+            "Copy the full address from your live portal. The landing page is a separate reporting filter."),
+        new("practical5", "Business operations", "Read the results",
+            "Compare traffic, search demand, renewal risk, forecasts and financial targets.",
+            "/growth/seo", "Open Growth & SEO",
+            ["Check the sample reporting dates and confirm both weeks use the same source.",
+             "Compare 98 and 35 lead events at 1,260 sessions each. Choose one form change to test.",
+             "Explain how weighted pipeline differs from recurring income."],
+            "Traffic is steady but lead events fell. Which first step will help diagnose the problem?",
+            ["Double spending immediately", "Record every open deal as won", "Check tracking and test the enquiry form"], 2,
+            "Verify tracking and the form first. Then change one variable and compare equivalent periods."),
+        new("practical6", "Business operations", "Delegate the daily routine",
+            "Follow an Orchestrator review into the Execution Engine and manager previews.",
+            "/executive/managers", "Open manager previews",
+            ["Find CEO pauses and budget controls. Leave live settings unchanged.",
+             "Trace a sample handoff to its task owner, deadline and linked record.",
+             "Check both manager previews and identify which tasks stay manual."],
+            "Which sales task can qualify for a newly enabled manager?",
+            ["A new untouched task assigned to the Sales Director", "A task already started manually", "A completed task"], 0,
+            "Managers consider new untouched tasks within their permissions. Each manager has one daily attempt."),
         new("boards", "Essentials", "Run your first board",
             "Read a task, check its dependencies and ask for a decision.",
             "/workspace", "Find a board",
@@ -138,7 +194,7 @@ public static class AcademyCatalog
         TenantRole.Guest => lesson.Path == "Partner",
         TenantRole.Viewer => lesson.Path == "Viewer",
         TenantRole.Admin => lesson.Path is not ("Partner" or "Viewer"),
-        TenantRole.Member => lesson.Path is "Essentials" or "Marketing" or "Sales",
+        TenantRole.Member => lesson.Path is "Customer journey" or "Essentials" or "Marketing" or "Sales",
         _ => false
     }).ToArray();
 }

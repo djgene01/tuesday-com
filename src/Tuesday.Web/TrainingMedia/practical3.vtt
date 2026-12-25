@@ -1,0 +1,230 @@
+WEBVTT
+
+1
+00:00:04.867 --> 00:00:07.427
+Before an expert can
+work on your behalf,
+
+2
+00:00:07.447 --> 00:00:09.687
+you need to decide what it can access.
+
+3
+00:00:09.707 --> 00:00:11.187
+As an administrator,
+
+4
+00:00:11.207 --> 00:00:13.027
+open Integrations.
+
+5
+00:00:13.047 --> 00:00:14.941
+Choose the service you want to connect.
+
+6
+00:00:14.961 --> 00:00:16.919
+We'll start with Hermes,
+
+7
+00:00:16.939 --> 00:00:19.887
+the system that runs Tuesday's experts.
+
+8
+00:00:22.100 --> 00:00:23.960
+Open the Hermes connection.
+
+9
+00:00:23.980 --> 00:00:27.140
+If you're using a Chat GPT subscription,
+
+10
+00:00:27.160 --> 00:00:30.340
+choose the OpenAI connection
+and follow the sign in
+
+11
+00:00:30.360 --> 00:00:31.740
+instructions.
+
+12
+00:00:31.760 --> 00:00:35.080
+Complete authorisation
+in your own browser.
+
+13
+00:00:35.100 --> 00:00:40.000
+Keep access codes and passwords out
+of task updates and agent prompts.
+
+14
+00:00:42.200 --> 00:00:44.340
+Go to the agent control centre.
+
+15
+00:00:44.360 --> 00:00:45.820
+Under My experts,
+
+16
+00:00:45.840 --> 00:00:48.920
+select the specialist who
+will handle your campaign.
+
+17
+00:00:48.940 --> 00:00:51.540
+Check the model assigned to that expert.
+
+18
+00:00:51.560 --> 00:00:54.840
+Start with a short request and
+inspect the response before
+
+19
+00:00:54.860 --> 00:00:56.580
+setting up recurring work.
+
+20
+00:00:58.767 --> 00:01:01.327
+Give the expert one job.
+
+21
+00:01:01.347 --> 00:01:05.067
+For example, review the demo
+campaign and suggest one
+
+22
+00:01:05.087 --> 00:01:07.427
+improvement each Monday.
+
+23
+00:01:07.447 --> 00:01:09.367
+Limit the data it can use,
+
+24
+00:01:09.387 --> 00:01:11.967
+choose the schedule, and
+review the permissions.
+
+25
+00:01:11.987 --> 00:01:16.747
+Run a test and inspect the result
+before leaving the schedule enabled.
+
+26
+00:01:18.933 --> 00:01:21.373
+To connect an external assistant,
+
+27
+00:01:21.393 --> 00:01:23.793
+open API tokens.
+
+28
+00:01:23.813 --> 00:01:26.173
+Choose the MCP setup.
+
+29
+00:01:26.193 --> 00:01:27.673
+Start with read access,
+
+30
+00:01:27.693 --> 00:01:31.593
+and store the token in your
+client's secret settings.
+
+31
+00:01:31.613 --> 00:01:33.713
+Refresh the tool list.
+
+32
+00:01:33.733 --> 00:01:36.893
+Ask for a growth report, and
+check that the assistant sees
+
+33
+00:01:36.913 --> 00:01:38.433
+the correct company.
+
+34
+00:01:40.633 --> 00:01:44.733
+Management access lets an
+assistant change records.
+
+35
+00:01:44.753 --> 00:01:48.813
+Publishing and approval permissions
+need separate attention.
+
+36
+00:01:48.833 --> 00:01:50.853
+In Integrations,
+
+37
+00:01:50.873 --> 00:01:54.073
+open Agent publishing.
+
+38
+00:01:54.093 --> 00:01:57.773
+Review the token and allowed
+channels before granting any
+
+39
+00:01:57.793 --> 00:01:59.653
+additional permission.
+
+40
+00:01:59.673 --> 00:02:03.813
+Only delegate the actions you
+want the assistant to perform.
+
+41
+00:02:06.000 --> 00:02:09.200
+Open Partners and select
+the partner company.
+
+42
+00:02:09.220 --> 00:02:12.690
+Review the campaigns and
+resources shared with that
+
+43
+00:02:12.710 --> 00:02:15.180
+organisation. For the payroll demo,
+
+44
+00:02:15.200 --> 00:02:17.820
+share the relevant creative for review.
+
+45
+00:02:17.840 --> 00:02:19.960
+Keep internal forecasts,
+
+46
+00:02:19.980 --> 00:02:24.060
+customer notes and private management
+decisions in your own workspace.
+
+47
+00:02:26.267 --> 00:02:27.807
+If delivery fails,
+
+48
+00:02:27.827 --> 00:02:32.047
+open the outbox and read
+the error before retrying.
+
+49
+00:02:32.067 --> 00:02:36.267
+Check the selected profile or
+page in connection settings.
+
+50
+00:02:36.287 --> 00:02:39.647
+If the provider may already
+have accepted the post,
+
+51
+00:02:39.667 --> 00:02:41.867
+verify the outcome first.
+
+52
+00:02:41.887 --> 00:02:44.327
+That prevents a second copy going out.

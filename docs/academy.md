@@ -4,9 +4,21 @@ Open Academy in the desktop navigation or the mobile header. The welcome panel o
 
 Members and administrators get a nine-chapter HR for I.T walkthrough and six practical guides. Administrators get two additional guides on sharing and forecasting. Guests learn to use the partner space and review shared content. Viewers have a read-only board guide. The library filters by topic and searches titles and summaries. Each lesson has one knowledge check. Answering correctly records completion independently of how much video was watched.
 
+## Practical series
+
+![Tuesday Academy with three practical paths](assets/academy-paths.jpg)
+
+| Path | Lessons | Access |
+| --- | --- | --- |
+| Customer journey | Your first enquiry · Build a campaign | Members and administrators |
+| Connections | Run your AI team · Connect Google reporting | Administrators |
+| Business operations | Read the results · Delegate the daily routine | Administrators |
+
+Choose a path under the welcome video. Each lesson has eight chapters and a searchable English transcript. Try the steps with fictional data, confirm the exercise and answer the scenario question. Practice is self-reported. The quiz checks the answer without making changes to live accounts. After both lessons are complete, open the certificate from the path and select **Print or save PDF**. The date is the generation date. Certificates are personal and require continued access to the path.
+
 ## Media and progress
 
-Keep the three files in src/Tuesday.Web/TrainingMedia together. The web project publishes them outside wwwroot and serves them to staff through authenticated range requests. The captions double as the search index. Update AcademyCatalog chapter times and the playback duration limit in AcademyService when replacing the video.
+Keep the welcome media and all six practical MP4, JPG and VTT sets in src/Tuesday.Web/TrainingMedia together. The web project publishes them outside wwwroot and serves them to staff through authenticated range requests. The captions double as the search index. When replacing media, update the chapter times and duration in AcademyCatalog.cs and AcademyVideos.cs.
 
 Progress is scoped by tenant, user and lesson ID. The server stores a resume position, completion flag and welcome dismissal. Playback checkpoints are sent periodically, on pause and on page exit. The original HR for I.T training example uses a fictional opportunity. The application links in each lesson open real work areas in another tab. Use a practice board for exercises.
 

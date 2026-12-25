@@ -59,13 +59,38 @@ public sealed class AcademyTests
         Assert.True((await school.Mine.SingleAsync()).Completed);
         Assert.Equal(115, (await school.Mine.SingleAsync()).Seconds);
         Assert.Equal(12, await db.Database.SqlQueryRaw<int>("SELECT Seq AS Value FROM items").SingleAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => school.SaveAsync("practical3", null, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => school.SaveAsync("practical1", 155, default));
+        await school.SaveAsync("practical1", null, default);
+        await school.SaveAsync("practical1", 40, default);
+        await school.SaveAsync("practical2", 90, default);
+        Assert.Empty(await school.EarnedAsync("practical1", default));
+        await school.SaveAsync("practical2", null, default);
+        Assert.Equal(2, (await school.EarnedAsync("practical1", default)).Length);
         ctx.Resolve(tenant, Guid.NewGuid(), TenantRole.Member);
+        Assert.Empty(await school.EarnedAsync("practical1", default));
         Assert.False(await school.Mine.AnyAsync());
         ctx.Resolve(Guid.NewGuid(), user, TenantRole.Guest);
         Assert.False(await school.Mine.AnyAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => school.SaveAsync("welcome", 0, default));
         await school.SaveAsync("partner", null, default);
         Assert.Equal("partner", (await school.Mine.SingleAsync()).Lesson);
+    }
+
+    [Fact]
+    public void PracticalPathsHaveOrderedChaptersAndRoleBoundaries()
+    {
+        var videos = AcademyCatalog.For(TenantRole.Admin).Where(x => x.Practical).ToArray();
+        Assert.Equal(6, videos.Length);
+        Assert.Equal(2, AcademyCatalog.For(TenantRole.Member).Count(x => x.Practical));
+        foreach (var video in videos)
+        {
+            var starts = AcademyCatalog.Parts(video.Id).Select(x => x.Start).ToArray();
+            Assert.Equal(8, starts.Length);
+            Assert.Equal(starts.Order().Distinct(), starts);
+            Assert.Equal(4.2, starts[0]); // Each video opens with a title card.
+            Assert.True(starts[^1] < video.Seconds);
+        }
     }
 
     [Fact]

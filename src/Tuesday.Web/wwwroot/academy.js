@@ -1,5 +1,7 @@
 ﻿(() => {
     function init() {
+        const print = document.querySelector("[data-print-academy]");
+        if (print) print.onclick = () => window.print();
         const root = document.querySelector("[data-academy]");
         if (!root || root._academyReady) return;
         root._academyReady = true;
@@ -41,9 +43,15 @@
         });
         all("[data-answer]").forEach(b => b.onclick = async () => {
             const feedback = find("[data-feedback]");
+            const practice = find("[data-practice]");
+            if (practice && !practice.checked) {
+                feedback.textContent = "Complete the practice steps, then check the box before answering.";
+                practice.focus();
+                return;
+            }
             all("[data-answer]").forEach(x => x.disabled = true);
             try {
-                const result = await (await send("answer", {answer: b.dataset.answer})).json();
+                const result = await (await send("answer", {answer: b.dataset.answer, practice: practice?.checked ? "yes" : "no"})).json();
                 feedback.textContent = (result.correct ? "✓ Complete. " : "Try again. ") + result.explanation;
                 if (result.correct) {
                     find("[data-answers]").hidden = true;
@@ -52,7 +60,9 @@
                     meter.value++;
                     find("#ac-count").textContent = meter.value + " of " + meter.max + " complete";
                     find('[aria-current="page"] b').textContent = "✓";
-                    find("[data-next]").focus();
+                    const certificate = find("[data-certificate]");
+                    if (certificate) certificate.hidden = false;
+                    (certificate || find("[data-next]")).focus();
                 }
             } catch (error) { feedback.textContent = error.message; }
             finally { all("[data-answer]").forEach(x => x.disabled = false); }
@@ -117,6 +127,7 @@
         }
         if (video.readyState) resume();
         else video.addEventListener("loadedmetadata", resume, {once:true});
+        if (track?.cues?.length) fill();
         let last = -1, played = false, savedAt = 0;
         async function save() {
             const seconds = Math.floor(video.currentTime);

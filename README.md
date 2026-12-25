@@ -30,6 +30,8 @@ The screenshots use fictional accounts and sample figures from an HR for I.T wal
 | [![Partner workspace with two shared campaigns, reviews and file access](docs/assets/partners.png)](docs/assets/partners.png) | [![Academy training video with a chapter list and practice task](docs/assets/lesson.png)](docs/assets/lesson.png) |
 | [Invite guests](docs/partners.md) to a company space. Share selected campaigns, discussions and files while keeping internal budgets and CRM data private. | Start the 6-minute, 25-second walkthrough under **Academy → From enquiry to follow-up**. Jump to a chapter, search the transcript or try the practice task. |
 
+Under **Academy → Practical series**, follow an enquiry into a campaign. Administrators can also explore Hermes, Google reporting, financial results and autonomous execution. Six captioned videos include 48 chapters across three paths. Complete both practice checks and quizzes in a path for a printable certificate. [Preview the learning paths](docs/assets/academy-paths.jpg).
+
 [Watch the training video (MP4)](src/Tuesday.Web/TrainingMedia/welcome.mp4) · [English captions](src/Tuesday.Web/TrainingMedia/english.vtt) · [Academy guide](docs/academy.md)
 
 ### Follow a lead through Tuesday
@@ -192,8 +194,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 199 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **345** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 200 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **346** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

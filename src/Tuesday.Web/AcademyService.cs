@@ -12,10 +12,19 @@ public sealed class AcademyService(TuesdayDbContext db, ITenantContext tenant)
     public IQueryable<AcademyProgress> Mine => db.AcademyProgress.AsNoTracking()
         .Where(p => p.TenantId == tenant.TenantId && p.UserId == tenant.UserId);
 
+    public async Task<AcademyLesson[]> EarnedAsync(string path, CancellationToken ct)
+    {
+        var first = Lessons.FirstOrDefault(x => x.Practical && x.Id == path);
+        if (first == null) return [];
+        var required = Lessons.Where(x => x.Practical && x.Path == first.Path).ToArray();
+        var completed = await Mine.Where(x => x.Completed).Select(x => x.Lesson).ToListAsync(ct);
+        return required.All(x => completed.Contains(x.Id)) ? required : [];
+    }
+
     public async Task SaveAsync(string lesson, int? seconds, CancellationToken token)
     {
         if (!tenant.IsResolved || (lesson != "intro" && !Lessons.Any(x => x.Id == lesson))
-            || (seconds.HasValue && (lesson != "welcome" || seconds is < 0 or > 385)))
+            || (seconds.HasValue && (AcademyCatalog.Length(lesson) == 0 || seconds < 0 || seconds > AcademyCatalog.Length(lesson))))
             throw new InvalidOperationException("Unavailable lesson.");
         // The player and a quiz can finish together. Only change the field this request owns.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -36,10 +45,14 @@ public static class AcademyEndpoints
         group.MapGet("/media/{file}", (string file, ITenantContext tenant, HttpContext context) =>
         {
             if (tenant.Role is not (TenantRole.Member or TenantRole.Admin)) return Results.Forbid();
-            var mime = file switch
+            var practical = AcademyCatalog.For(tenant.Role).Any(x => x.Practical &&
+                (file == x.Id + ".mp4" || file == x.Id + ".jpg" || file == x.Id + ".vtt"));
+            var mime = (file, practical, Path.GetExtension(file)) switch
             {
-                "welcome.mp4" => "video/mp4", "cover.jpg" => "image/jpeg",
-                "english.vtt" => "text/vtt", _ => null
+                ("welcome.mp4", _, _) or (_, true, ".mp4") => "video/mp4",
+                ("cover.jpg", _, _) or (_, true, ".jpg") => "image/jpeg",
+                ("english.vtt", _, _) or (_, true, ".vtt") => "text/vtt",
+                _ => null
             };
             if (mime is null) return Results.NotFound();
             context.Response.Headers.CacheControl = "private, no-cache";
@@ -59,8 +72,8 @@ public static class AcademyEndpoints
             }
             var lesson = academy.Lessons.SingleOrDefault(x => x.Id == form["lesson"].ToString());
             if (lesson == null) return Results.NotFound();
-            if (action == "resume" && lesson.Id == "welcome" &&
-                int.TryParse(form["seconds"], out var seconds) && seconds is >= 0 and <= 385)
+            if (action == "resume" && lesson.Seconds > 0 &&
+                int.TryParse(form["seconds"], out var seconds) && seconds >= 0 && seconds <= lesson.Seconds)
             {
                 await academy.SaveAsync(lesson.Id, seconds, token);
                 return Results.Ok();
@@ -68,6 +81,7 @@ public static class AcademyEndpoints
             if (action == "answer" && int.TryParse(form["answer"], out var answer) &&
                 answer >= 0 && answer < lesson.Options.Length)
             {
+                if (lesson.Practical && form["practice"] != "yes") return Results.BadRequest();
                 var correct = answer == lesson.Correct;
                 if (correct) await academy.SaveAsync(lesson.Id, null, token);
                 return Results.Ok(new { correct, lesson.Explanation });

@@ -42,7 +42,7 @@
                 <h2>@featured.Title</h2>
                 <p>@featured.Summary</p>
                 <a href="@featured.Url" class="ac-button">
-                    @(Done(featured) ? "Revisit lesson" : featured.Id == "welcome" ? Resume > 0 ? $"Resume at {Stamp(Resume)}" : "Watch training" : "Start lesson") &nbsp; →
+                    @(Done(featured) ? "Revisit lesson" : featured.Seconds > 0 ? Resume > 0 ? $"Resume at {Stamp(Resume)}" : "Watch training" : "Start lesson") &nbsp; →
                 </a>
             </div>
             <svg viewBox="0 0 500 290" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
@@ -56,7 +56,7 @@
                     <path d="M-10 282 Q144 54 308 196 T547 120" transform="translate(0 @(j*7))" fill="none" stroke="#fff" opacity=".3"/>
                 }
                 <path d="M149 51q0 21 21 21-21 0-21 21 0-21-21-21 21 0 21-21 M443 25q0 14 14 14-14 0-14 14 0-14-14-14 14 0 14-14" fill="white"/>
-                @if (featured.Id == "welcome")
+                @if (featured.Seconds > 0)
                 {
                     <path d="m311 94 47 31-47 31z" fill="#302259"/>
                 }
@@ -66,6 +66,33 @@
                 }
             </svg>
         </section>
+        @if (paths.Length > 0)
+        {
+            <div class="ac-tools"><h2>Practical series</h2><span>@paths.Sum(g => g.Count()) videos · English captions</span></div>
+            <div class="ac-grid">
+                @foreach (var group in paths)
+                {
+                    var target = group.FirstOrDefault(x => !Done(x));
+                    <article class="ac-panel ac-path">
+                        <small>@group.Count(Done) / @group.Count() complete</small>
+                        <h3>@group.Key</h3>
+                        @foreach (var part in group)
+                        {
+                            <a href="@part.Url"><span>@(Done(part) ? "✓" : "▷") @part.Title</span><time>@Stamp(part.Seconds)</time></a>
+                        }
+                        @if (target == null)
+                        {
+                            <a class="ac-button" href="@Certificate(group.First())">View certificate →</a>
+                        }
+                        else
+                        {
+                            <a class="ac-button" href="@target.Url">@(Position(target) > 0 ? $"Resume at {Stamp(Position(target))}" : "Start lesson") →</a>
+                        }
+                    </article>
+                }
+            </div>
+            <p class="ac-muted">Practise with fictional data and pass both checks in a path to earn a printable certificate.</p>
+        }
         <div class="ac-tools">
             <h2>Lesson library</h2>
             <input type="search" aria-label="Search lessons" placeholder="Search lessons" data-search />
@@ -85,7 +112,7 @@
                 <a href="@item.Url" class="ac-card" data-category="@item.Path">
                     <span class="ac-meta"><i><Icon Name="@Symbol(item.Path)" Class="h-5 w-5" /></i>@item.Path
                         @if (Done(item)) { <b>✓ Complete</b> }
-                        else if (item.Id == "welcome" && Resume > 0) { <b>In progress</b> }
+                        else if (Position(item) > 0) { <b>In progress</b> }
                     </span>
                     <h3>@item.Title</h3>
                     <p>@item.Summary</p>
@@ -97,13 +124,13 @@
     }
     else if (lesson != null)
     {
-        @if (lesson.Id == "welcome")
+        @if (lesson.Seconds > 0)
         {
             <div class="ac-classroom">
                 <div>
-                    <video controls playsinline preload="metadata" poster="/academy/media/cover.jpg" data-resume="@Resume"
-                           src="/academy/media/welcome.mp4" aria-label="Tuesday new user training">
-                        <track kind="captions" label="English" srclang="en" src="/academy/media/english.vtt" />
+                    <video controls playsinline preload="metadata" poster="@($"/academy/media/{(lesson.Practical ? lesson.Id : "cover")}.jpg")" data-resume="@Resume"
+                           src="@($"/academy/media/{lesson.Id}.mp4")" aria-label="@lesson.Title">
+                        <track kind="captions" label="English" srclang="en" src="@($"/academy/media/{(lesson.Practical ? lesson.Id : "english")}.vtt")" />
                     </video>
                     <p class="ac-muted">HR for I.T &nbsp; · &nbsp; Fictional customer, opportunity and agent settings. <span data-sync role="status"></span></p>
                 </div>
@@ -112,7 +139,7 @@
                     <input type="search" placeholder="Search transcript" aria-label="Search transcript" hidden data-find />
                     <div class="ac-scroll">
                         <div data-chapters>
-                            @foreach (var part in AcademyCatalog.Chapters)
+                            @foreach (var part in AcademyCatalog.Parts(lesson.Id))
                             {
                                 <button data-time="@part.Start.ToString(CultureInfo.InvariantCulture)"><time>@Stamp((int)part.Start)</time>@part.Name</button>
                             }
@@ -142,12 +169,20 @@
                     <small>Knowledge check</small>
                     <h2>@lesson.Question</h2>
                     <div data-answers hidden="@Done(lesson)">
+                        @if (lesson.Practical)
+                        {
+                            <label class="ac-confirm"><input type="checkbox" data-practice /> I completed the practice steps using sample data.</label>
+                        }
                         @for (int j=0;j<lesson.Options.Length;j++)
                         {
                             <button data-answer="@j">@lesson.Options[j]</button>
                         }
                     </div>
                     <p role="status" data-feedback>@(Done(lesson) ? "✓ Complete. " + lesson.Explanation : "Choose one answer to finish the lesson.")</p>
+                    @if (lesson.Practical && lessons.Where(x => x.Path == lesson.Path && x != lesson).All(Done))
+                    {
+                        <a data-certificate hidden="@(!Done(lesson))" href="@Certificate(lesson)">View path certificate →</a>
+                    }
                     <a class="ac-button" data-next href="@(next?.Url ?? "/academy")" hidden="@(!Done(lesson))">@(next == null ? "Back to the library" : "Next · " + next.Title) →</a>
                 </section>
             </div>
@@ -195,9 +230,14 @@
     private Dictionary<string, AcademyProgress> progress = [];
     private int count;
     private bool Done(AcademyLesson item) => progress.GetValueOrDefault(item.Id)?.Completed == true;
-    private int Resume => lesson?.Id == "welcome" && int.TryParse(Chapter, out var i) && i >= 0 && i < AcademyCatalog.Chapters.Length
-        ? (int)Math.Ceiling(AcademyCatalog.Chapters[i].Start)
-        : progress.GetValueOrDefault("welcome") is { Seconds: > 0 and < 382 } p ? p.Seconds : 0;
+    private IGrouping<string,AcademyLesson>[] paths = [];
+    private string Certificate(AcademyLesson item) => "/academy/certificate/" + lessons.First(x => x.Path == item.Path).Id;
+    private int Position(AcademyLesson item) => progress.GetValueOrDefault(item.Id) is { Seconds: > 0 } p &&
+        p.Seconds < item.Seconds - 3 ? p.Seconds : 0;
+    private int Resume => lesson is { Seconds: > 0 } video && int.TryParse(Chapter, out var i) &&
+        i >= 0 && i < AcademyCatalog.Parts(video.Id).Length
+        ? (int)Math.Ceiling(AcademyCatalog.Parts(video.Id)[i].Start)
+        : (lesson ?? featured) is { } selected ? Position(selected) : 0;
     private static string Stamp(int seconds) => $"{seconds/60:00}:{seconds%60:00}";
     private static IconName Symbol(string path) => path switch
     {
@@ -208,6 +248,7 @@
     protected override async Task OnParametersSetAsync()
     {
         lessons = School.Lessons;
+        paths = lessons.Where(x => x.Practical).GroupBy(x => x.Path).ToArray();
         progress = await School.Mine.ToDictionaryAsync(x => x.Lesson);
         count = lessons.Count(Done);
         lesson = lessons.FirstOrDefault(x => x.Id == Lesson);
@@ -215,7 +256,8 @@
         if (lesson != null)
         {
             var index = Array.IndexOf(lessons, lesson);
-            next = lessons.Skip(index+1).Concat(lessons.Take(index)).FirstOrDefault(x => !Done(x));
+            next = lesson.Practical ? lessons.FirstOrDefault(x => x != lesson && x.Path == lesson.Path && !Done(x)) : null;
+            next ??= lessons.Skip(index+1).Concat(lessons.Take(index)).FirstOrDefault(x => !Done(x));
         }
     }
 }

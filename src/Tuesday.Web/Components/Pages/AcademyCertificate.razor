@@ -1,0 +1,44 @@
+@page "/academy/certificate/{PathId}"
+@layout EmptyLayout
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ViewWorkspace")]
+@using Microsoft.EntityFrameworkCore
+@inject AcademyService School
+@inject Tuesday.Infrastructure.Persistence.TuesdayDbContext Db
+@inject Tuesday.Application.Tenancy.ITenantContext Tenant
+
+<PageTitle>Certificate · Tuesday Academy</PageTitle>
+<main class="ac-award">
+    <nav><a href="/academy" data-enhance-nav="false">← Tuesday Academy</a>
+        @if (earned.Length > 0) { <button data-print-academy>Print or save PDF</button> }
+    </nav>
+    @if (earned.Length > 0)
+    {
+        <article>
+            <strong>Tuesday Academy &nbsp; / &nbsp; Practical series</strong>
+            <h1>Certificate of completion</h1>
+            <p>Presented to</p>
+            <h2>@name</h2>
+            <p>for completing the practice exercises and passing the knowledge checks in</p>
+            <h3>@earned[0].Path</h3>
+            @foreach (var item in earned) { <p>✓ &nbsp; @item.Title</p> }
+            <footer>Generated @Tuesday.Infrastructure.Queries.SalesBook.Today.ToString("dd MMMM yyyy") · Tuesday Academy</footer>
+        </article>
+    }
+    else { <p>Certificate unavailable. Complete both lessons in an assigned practical path first.</p> }
+</main>
+
+@code {
+    [Parameter] public string PathId { get; set; } = "";
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    private AcademyLesson[] earned = [];
+    private string? name;
+    protected override async Task OnParametersSetAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        earned = await School.EarnedAsync(PathId,Http.RequestAborted);
+        if (earned.Length > 0)
+            name = await Db.Users.Where(u => u.Id == Tenant.UserId)
+                .Select(u => u.DisplayName == "" ? u.Email : u.DisplayName).SingleAsync();
+        else Http.Response.StatusCode = 404;
+    }
+}
