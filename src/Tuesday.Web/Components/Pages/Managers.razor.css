@@ -1,0 +1,11 @@
+.grid,.entry{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px}
+.entry{grid-template-columns:1fr 1.5fr 1fr;padding:16px 0;border-top:1px solid #dddbea}
+.managers article{padding:24px;margin:0 0 16px;overflow-wrap:anywhere}
+.managers h2{margin:10px 0 14px}
+.managers label{display:block;margin:18px 0}
+.managers select{display:block;width:100%;margin-top:8px}
+.managers input[type=checkbox]{width:auto;accent-color:#6551c2}
+small{font-weight:700;letter-spacing:.1em;color:#706895}
+.managers .summary{background:linear-gradient(115deg,#25204c,#6046b0);color:white}
+.summary small,.summary p,.summary h2{color:white}
+@media(max-width:940px){.grid,.entry{grid-template-columns:minmax(0,1fr);gap:6px}}

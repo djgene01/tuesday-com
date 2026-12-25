@@ -33,6 +33,53 @@ public sealed class ExecutionTests
         desk = new(db,tenant);
     }
 
+    private DepartmentManagers Managers() => new(db,tenant,desk,new ExecutionActions(db,tenant,desk,
+        null!,null!,new MarketingDesk(db,tenant),new SalesBook(db,tenant)));
+
+    [Fact]
+    public async Task SalesManagerHonoursConsentAndDailyLimit()
+    {
+        var managers = Managers();
+        var org = new Company { Name = "Demo", TenantId = company };
+        db.Add(org);
+        for (int i = 0; i < 2; i++)
+            db.Add(new Deal { TenantId = company, CompanyId = org.Id, Name = "Deal " + i, CloseDate = SalesBook.Today.AddDays(5) });
+        await db.SaveChangesAsync();
+        await desk.Import(review with { Day = review.Day.AddDays(-2) },default);
+        await managers.Run(default);
+        Assert.Empty((await managers.Read(default)).History);
+        Assert.Null(await managers.Configure("Off",true,0,default));
+        Assert.NotNull(await managers.Configure("Email",false,0,default));
+        await managers.Run(default);
+        Assert.Empty((await managers.Read(default)).History);
+        await desk.Import(review with { Day = review.Day.AddDays(-1) },default);
+        await managers.Run(default);
+        await desk.Import(review,default);
+        await managers.Run(default);
+        Assert.Single(await db.Set<Deal>().Where(x => x.FollowUp != null).ToListAsync());
+        Assert.Single((await managers.Read(default)).History);
+        Assert.Single((await desk.Read(default)).Items,x => x.Output != null);
+        Assert.Empty(await db.Set<Delivery>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task CampaignSelectionSkipsPendingWorkAndRanksConversion()
+    {
+        var managers = Managers();
+        Assert.NotNull(await managers.Configure("Invalid",false,0,default));
+        Campaign Make(int clicks) => new() { TenantId = company, Name = "Campaign", Start = review.Day,
+            End = review.Day.AddDays(10), Brief = "Brief", Clicks = clicks, Leads = 2 };
+        var best = Make(10);
+        var other = Make(20);
+        db.AddRange(best,other);
+        await db.SaveChangesAsync();
+        Assert.Equal(best.Id,(await managers.Select("Marketing","Email",default))?.Id);
+        db.Add(new Creative { TenantId = company, CampaignId = best.Id, Channel = "Email", Day = review.Day });
+        await db.SaveChangesAsync();
+        Assert.Equal(other.Id,(await managers.Select("Marketing","Email",default))?.Id);
+        Assert.Equal(best.Id,(await managers.Select("Marketing","LinkedIn",default))?.Id);
+    }
+
     [Fact]
     public async Task ImportsOnlyReadyReviewsAndKeepsModelTextInert()
     {

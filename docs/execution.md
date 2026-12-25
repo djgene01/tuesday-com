@@ -18,6 +18,20 @@ A linked draft or follow-up moves the task to **In progress**. The engine never 
 
 Overdue tasks trigger a grouped in-app reminder for the plan owner. CEO pauses for plans or briefings suspend imports and reminders. Pauses for plans or follow-ups suspend CRM scheduling and campaign drafting. Closed tasks from reviews older than 90 days leave history on a subsequent import. Open work remains.
 
+## Department managers
+
+Open **Command centre → Department managers** before importing your next review. The preview shows the strongest eligible record now. Managers select again at execution time. Enable a draft channel or allow CRM dates independently, then save. Permissions belong to the current administrator in this company. Only grant them if any eligible company campaign or deal can be used.
+
+* Sales ranks unblocked open opportunities without follow-ups by sales score, then nearest close date. It sets the task deadline as the follow-up date.
+* Marketing ranks active campaigns with a brief by leads per click, then total leads and nearest end date. Zero clicks score zero. Campaigns with stale product information, unfinished content or a post in the last seven days on the selected channel are skipped. Hermes prepares an internal draft using the campaign brief.
+* Each manager checks once per minute for untouched, newly imported tasks with the matching director and a deadline today or later. Starting, editing or reopening a task keeps it manual. If no target qualifies the manager checks again while the task remains eligible.
+* Each administrator has one attempt per department per South African calendar day, including failed attempts. Review the latest 60 decisions and handle failures manually. A reserved entry without a result means execution may have been interrupted. Check the linked record before retrying.
+* CEO holds for plans, follow-ups or briefings pause both managers. The existing estimated monthly budget applies to drafting. Disabling a manager leaves existing outputs intact. No messages are sent and tasks remain open for human completion.
+
+![Department manager previews and permissions](assets/managers.jpg)
+
+## Execution dashboard
+
 [Connect an MCP agent](MCP.md) to track progress. The screenshot below shows sample data.
 
 ![Execution dashboard with an open CEO decision and linked sales follow-up](assets/execution.jpg)

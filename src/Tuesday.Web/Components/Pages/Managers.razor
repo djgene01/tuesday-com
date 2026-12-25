@@ -1,0 +1,98 @@
+@page "/executive/managers"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject DepartmentManagers ManagersDesk
+@inject ExecutionDesk Desk
+@inject NavigationManager Nav
+@using Tuesday.Infrastructure.Queries
+
+<PageTitle>Department managers · Tuesday</PageTitle>
+@if (policy is { } settings)
+{
+    <div class="hub managers">
+        <header><div><small>EXECUTIVE · PRIVATE PLAN</small><h1>Department managers</h1></div>
+            <a class="outline" href="/executive/execution">Execution engine →</a></header>
+        @if (error != null) { <article role="alert">@error</article> }
+        else if (Saved) { <p role="status">Permissions saved for future tasks.</p> }
+        <div class="grid">
+            <section>
+                <article class="summary">
+                    <small>DAILY LIMIT · SOUTH AFRICAN TIME</small>
+                    <h2>@settings.History.Count(x => x.Day == SalesBook.Today) of 2 attempts used</h2>
+                    <p>One attempt per manager per day. Managers check new, untouched tasks every minute. Customer contact and publishing stay separate.</p>
+                </article>
+                @foreach (var kind in new[] { "Sales","Marketing" })
+                {
+                    var choice = kind == "Sales" ? sales : marketing;
+                    var mode = kind == "Sales" ? (settings.Sales ? "Enabled" : "Off") : settings.Channel;
+                    <article>
+                        <small>@kind.ToUpperInvariant() · @mode</small>
+                        <h2>@(choice?.Name ?? "No eligible target")</h2>
+                        <p>@(choice?.Reason ?? (kind == "Sales" ? "Needs an open, unblocked deal without a follow-up." : "Needs an active campaign with a brief and a clear channel."))</p>
+                        <p>@(kind == "Sales" ? "Highest sales score first. The task deadline becomes the CRM follow-up date." :
+                            "Highest leads per click first. Skips unfinished content and posts from the last seven days. Preview uses LinkedIn when off.")</p>
+                    </article>
+                }
+            </section>
+            <aside>
+                <article>
+                    <small>PERMISSIONS</small>
+                    <h2>Delegate future work</h2>
+                    <EditForm Model="model" FormName="managers" method="post" OnSubmit="Save">
+                        <input type="hidden" name="revision" value="@settings.Revision" />
+                        <label>Hermes campaign drafts
+                            <select name="channel">
+                                @foreach (var channel in new[] { "Off","LinkedIn","Facebook","Email" })
+                                { <option selected="@(settings.Channel == channel)">@channel</option> }
+                            </select>
+                        </label>
+                        <label><input type="checkbox" name="sales" checked="@settings.Sales" /> Set CRM follow-up dates</label>
+                        <p>Only new tasks assigned to their original director qualify. Editing or starting a task keeps it manual. Previews update as records change.</p>
+                        <button class="primary">Save permissions</button>
+                    </EditForm>
+                </article>
+                <article><small>WORKFLOW</small>
+                    <h2>Automatic import @(automatic ? "on" : "off")</h2>
+                    <p>Import completed reviews in the <a href="/executive/execution">Execution engine</a>. For continuous work, schedule the <a href="/executive/orchestrator">Orchestrator</a> and enable automatic import.</p>
+                    <a href="/executive/ceo">Review CEO pauses and budget →</a>
+                </article>
+            </aside>
+        </div>
+        <article>
+            <small>RECENT ACTIVITY</small>
+            <h2>Manager decisions</h2>
+            @if (settings.History.Length == 0) { <p>No attempts recorded yet.</p> }
+            @foreach (var h in settings.History)
+            {
+                <div class="entry">
+                    <strong>@h.Day.ToString("dd MMM yyyy") · @h.Kind</strong>
+                    <div>@h.Name<br />@h.Reason</div>
+                    <div>@h.Result</div>
+                </div>
+            }
+        </article>
+    </div>
+}
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private readonly object model = new();
+    private ManagerPolicy? policy;
+    private ManagerChoice? sales,marketing;
+    private bool automatic;
+    private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Http.RequestAborted;
+        policy = await ManagersDesk.Read(ct);
+        automatic = (await Desk.Read(ct)).Enabled;
+        sales = await ManagersDesk.Select("Sales","",ct);
+        marketing = await ManagersDesk.Select("Marketing",policy.Channel == "Off" ? "LinkedIn" : policy.Channel,ct);
+    }
+    private async Task Save()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"],out var revision)) { error = "Refresh and retry."; return; }
+        error = await ManagersDesk.Configure(form["channel"].ToString(),form.ContainsKey("sales"),revision,Http.RequestAborted);
+        if (error == null) Nav.NavigateTo("/executive/managers?saved=true");
+    }
+}

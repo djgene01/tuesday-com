@@ -62,6 +62,7 @@ builder.Services.AddScoped<FreedomDesk>();
 builder.Services.AddScoped<FinancialDirector>();
 builder.Services.AddScoped<BusinessOrchestrator>();
 builder.Services.AddScoped<ExecutionDesk>();
+builder.Services.AddScoped<DepartmentManagers>();
 builder.Services.AddScoped<ExecutionActions>();
 builder.Services.AddHostedService<ExecutionWorker>();
 builder.Services.AddHostedService<OrchestratorWorker>();

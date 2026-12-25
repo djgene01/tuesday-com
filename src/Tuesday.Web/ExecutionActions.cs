@@ -15,14 +15,15 @@ public sealed class ExecutionActions(TuesdayDbContext db, ITenantContext tenant,
         (await desk.Read(ct)).Items.SingleOrDefault(x => x.Id == id && x.Revision == revision &&
             x.Kind == kind && x.Output == null && x.State is "Open" or "Doing");
 
-    public async Task<string?> Draft(Guid id,int revision,Guid campaign,string channel,CancellationToken ct)
+    public async Task<string?> Draft(Guid id,int revision,Guid campaign,string channel,CancellationToken ct,
+        Func<Task<bool>>? authorized = null,int? expectedRevision = null)
     {
         var item = await Active(id,revision,"Marketing",ct);
         if (item == null) return Refresh;
         var controls = await CompanyControls.ReadAsync(db);
         if (controls.HoldPlans || controls.HoldFollowUps) return "CEO controls paused drafting.";
         var source = await db.Set<Campaign>().AsNoTracking().SingleOrDefaultAsync(c => c.Id == campaign,ct);
-        if (source == null || source.End < SalesBook.Today || string.IsNullOrWhiteSpace(source.Brief) ||
+        if (source == null || (expectedRevision.HasValue && source.Revision != expectedRevision) || source.End < SalesBook.Today || string.IsNullOrWhiteSpace(source.Brief) ||
             channel is not ("LinkedIn" or "Facebook" or "Email") || !await ProductLaunches.SourceCurrent(db,campaign))
             return "Select a current campaign with a brief, reviewed product information and a supported channel.";
         if (controls.Budget is decimal budget)
@@ -44,6 +45,9 @@ public sealed class ExecutionActions(TuesdayDbContext db, ITenantContext tenant,
         { return "Hermes could not draft the message. Check the Social Media Manager connection."; }
 
         await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (authorized != null && (!await authorized() || await db.Set<Creative>().AnyAsync(c => c.CampaignId == campaign &&
+            c.Channel == channel && (c.State != CreativeState.Published || c.Day >= SalesBook.Today.AddDays(-6)),ct)))
+            return "Permissions or calendar changed during drafting.";
         controls = await CompanyControls.ReadAsync(db);
         if (controls.HoldPlans || controls.HoldFollowUps || !await ProductLaunches.SourceCurrent(db,campaign) ||
             !await db.Set<Campaign>().AnyAsync(c => c.Id == campaign && c.Revision == source.Revision,ct))

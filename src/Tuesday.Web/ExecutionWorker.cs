@@ -35,6 +35,7 @@ public sealed class ExecutionWorker(IServiceScopeFactory factory, ILogger<Execut
                             await desk.ImportReady(policy.Runs,ct);
                         }
                         await desk.Escalate(ct);
+                        await services.GetRequiredService<DepartmentManagers>().Run(ct);
                     }
                     catch (DbUpdateConcurrencyException) { }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
