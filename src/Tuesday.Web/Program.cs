@@ -51,6 +51,8 @@ builder.Services.AddScoped<Tuesday.Infrastructure.Queries.PartnerAccess>();
 builder.Services.AddScoped<Tuesday.Web.PartnerLibrary>();
 builder.Services.AddScoped<Tuesday.Web.ExpertDesk>();
 builder.Services.AddScoped<ExecutiveDesk>();
+builder.Services.AddSingleton<WorkerPulses>();
+builder.Services.AddScoped<OperationsDesk>();
 builder.Services.AddScoped<KnowledgeDesk>();
 builder.Services.AddScoped<KnowledgeImports>();
 builder.Services.AddHostedService<KnowledgeWorker>();

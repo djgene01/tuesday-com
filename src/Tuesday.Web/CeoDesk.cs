@@ -67,28 +67,15 @@ public sealed partial class ExecutiveDesk
         return true;
     }
 
-    public async Task<CeoReport> CeoAsync(ExecutiveReport report)
+    internal async Task<(decimal? Cost, ActivityRow[] Activity, ActivityRow[] ByRole)> UsageAsync(
+        CompanyControls controls, DateTimeOffset start, DateTimeOffset now)
     {
         if (!Admin) throw new UnauthorizedAccessException();
-        var controls = await CompanyControls.ReadAsync(db);
-        var today = SalesBook.Today;
-        var first = new DateOnly(today.Year,today.Month,1);
-        var start = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue),TimeSpan.FromHours(2)).ToUniversalTime();
-        var now = DateTimeOffset.UtcNow;
-        var revenue = await db.Set<Deal>().Where(x => x.Stage == SalesStage.Won && x.Closed >= first && x.Closed <= today)
-            .SumAsync(x => x.Value);
-        var deliveries = db.Set<Delivery>().AsNoTracking();
-        var posts = await deliveries.CountAsync(x => x.State == DeliveryState.Accepted &&
-            (x.Channel == Channel.Facebook || x.Channel == Channel.LinkedIn || x.Channel == Channel.Instagram)
-            && x.Decided >= start && x.Decided <= now);
-        var scheduled = await deliveries.CountAsync(x => x.State == DeliveryState.Scheduled);
-        var paused = await deliveries.CountAsync(x => x.State == DeliveryState.Paused);
-        var plans = await db.Set<AgentPlan>().CountAsync(x => !x.Paused && x.Frequency != Frequency.Manual);
         var texts = db.Set<ExpertTurn>().Where(x => x.Started >= start && x.Started <= now);
         var visuals = db.Set<MarketingVisual>().Where(x => x.Started >= start && x.Started <= now);
         var grouped = await texts.GroupBy(x => x.Expert).Select(g => new
         {
-            Role = g.Key, Completed = g.Count(x => x.Answer != null), Failed = g.Count(x => x.State == DraftState.Failed)
+            Role = g.Key, Completed = g.Count(x => x.Answer != null), Failed = g.Count(x => x.State == DraftState.Failed || x.State == DraftState.Retried)
         }).ToListAsync();
         var byRole = grouped.GroupBy(g => HermesExperts.Roles.ContainsKey(g.Role) ? g.Role : "Custom experts")
             .Select(g => new ActivityRow(g.Key,g.Sum(x => x.Completed),g.Sum(x => x.Failed),0))
@@ -111,6 +98,28 @@ public sealed partial class ExecutiveDesk
         ];
         decimal? cost = controls.TextRate == null && controls.ImageRate == null ? null :
             (runs + briefs + attempts + reviews + executions == 0 ? 0m : (runs + briefs + attempts + reviews + executions) * controls.TextRate) + (images == 0 ? 0m : images * controls.ImageRate);
+        return (cost, activity, byRole);
+    }
+
+    public async Task<CeoReport> CeoAsync(ExecutiveReport report)
+    {
+        if (!Admin) throw new UnauthorizedAccessException();
+        var controls = await CompanyControls.ReadAsync(db);
+        var today = SalesBook.Today;
+        var first = new DateOnly(today.Year,today.Month,1);
+        var start = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue),TimeSpan.FromHours(2)).ToUniversalTime();
+        var now = DateTimeOffset.UtcNow;
+        var revenue = await db.Set<Deal>().Where(x => x.Stage == SalesStage.Won && x.Closed >= first && x.Closed <= today)
+            .SumAsync(x => x.Value);
+        var deliveries = db.Set<Delivery>().AsNoTracking();
+        var posts = await deliveries.CountAsync(x => x.State == DeliveryState.Accepted &&
+            (x.Channel == Channel.Facebook || x.Channel == Channel.LinkedIn || x.Channel == Channel.Instagram)
+            && x.Decided >= start && x.Decided <= now);
+        var scheduled = await deliveries.CountAsync(x => x.State == DeliveryState.Scheduled);
+        var paused = await deliveries.CountAsync(x => x.State == DeliveryState.Paused);
+        var plans = await db.Set<AgentPlan>().CountAsync(x => !x.Paused && x.Frequency != Frequency.Manual);
+        var usage = await UsageAsync(controls, start, now);
+        var (cost, activity, byRole) = usage;
         var sales = await SalesDirector.Report(db,false);
         var days = await db.Set<CampaignDay>().AsNoTracking().Where(x => x.Day >= today.AddDays(-17) && x.Day < today)
             .ToListAsync();
@@ -138,7 +147,7 @@ public sealed partial class ExecutiveDesk
         if (result.BehindRevenue) risks.Add(new("Revenue below monthly pace","Review near-term opportunities","/sales?view=forecast"));
         if (result.BehindPosts) risks.Add(new("Social posts below monthly pace","Check upcoming publication slots","/marketing"));
         if (cost > controls.Budget) risks.Add(new("Estimated activity cost over budget","Review recurring plans","/agents"));
-        if (activity.Sum(x => x.Failed) > 0) risks.Add(new("Failed agent activity","Check agent runs and image jobs","/agents?view=history"));
+        if (activity.Sum(x => x.Failed) > 0) risks.Add(new("Failed agent activity","Check agent runs and image jobs","/executive/operations"));
         return result;
     }
 }

@@ -111,13 +111,15 @@ public sealed partial class IntegrationDesk
     }
 }
 
-public sealed class SocialScheduler(IServiceScopeFactory factory, ILogger<SocialScheduler> log) : BackgroundService
+public sealed class SocialScheduler(IServiceScopeFactory factory, ILogger<SocialScheduler> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var clock = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        var pulse = pulses.Register("Social publishing", clock.Period);
         while (await clock.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 await using var scope = factory.CreateAsyncScope();

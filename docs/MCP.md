@@ -46,11 +46,12 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 31 read-only tools or 63 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 32 read-only tools or 65 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
 | [Execution](execution.md) | `list_execution` | `update_execution` |
+| Operations | `operations` | `retry_draft` |
 | Command centre and Academy | `overview`, `ceo_overview`, `academy` | |
 | Agents and models | `list_agents`, `list_models` | `save_agent`, `configure_plan`, `control_plan`, `brief_agent` |
 | Drafts | `list_runs`, `get_run` | `dismiss_run` |
@@ -165,7 +166,13 @@ Call `tuesday_sales_director` for forecast windows, up to 20 recent campaign sum
 
 Call `tuesday_draft_sales_email` with an open deal id, current revision and channel Gmail or Outlook. It uses Hermes allowance and queues the result for human review. Return the outbox link to the reviewer. Check the outbox after any timeout. Social publishing grants do not approve sales emails.
 
-### CEO overview
+### Operations
+
+Use `tuesday_operations` with no arguments for a snapshot of company usage in ZAR, polling timestamps, queue counts, integration alerts and the current administrator’s private automation settings and failed drafts. Timestamps are UTC. No credentials or prompts are returned. See the [operations guide](executive.md#operations) for scope and limitations.
+
+For a failure with a null `blocked` field, a management token can call `tuesday_retry_draft` with the original failed run `id` and `confirm` set to true. Confirm model usage first. Follow the new `queued` ID with `tuesday_get_run`. If the request is interrupted, check `tuesday_list_runs` before trying again. Each original can be claimed once. This tool does not approve or deliver content.
+
+## CEO overview
 
 Use `tuesday_list_execution` with optional `take` and `offset` to see the admin token owner's tasks and output IDs. Private director text stays in the portal. With management permission, pass the latest `id`, `revision` and `action` to `tuesday_update_execution`. Choose `start`, `complete`, `cancel`, `reopen` or `edit`. For edits supply both `owner` and `due` (YYYY-MM-DD). Refresh after conflicts. These tools cannot enable imports, generate drafts, modify linked records or send messages.
 

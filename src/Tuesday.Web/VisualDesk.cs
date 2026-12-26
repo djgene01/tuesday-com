@@ -93,13 +93,15 @@ public sealed class VisualDesk(TuesdayDbContext db, ITenantContext tenant, Herme
 }
 
 // Independent from the text queue. A slow generation must not block scheduled reports.
-public sealed class VisualWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<VisualWorker> log) : BackgroundService
+public sealed class VisualWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<VisualWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(6));
+        var pulse = pulses.Register("Image generation", timer.Period);
         while (await timer.WaitForNextTickAsync(token))
         {
+            pulse.Tick();
             foreach (var section in config.GetSection("Hermes:Tenants").GetChildren())
             {
                 if (!Guid.TryParse(section.Key, out var tenant)) continue;

@@ -45,6 +45,26 @@ public sealed partial class ExpertDesk(TuesdayDbContext db, ITenantContext tenan
             return;
         }
         if (turn.State != DraftState.Scheduled) return;
+        if (turn.Trigger == "Recovery")
+        {
+            // Consent, access and cost limits can change while the draft waits for the worker.
+            var controls = await CompanyControls.ReadAsync(db);
+            var blocked = tenant.Role != TenantRole.Admin || controls.HoldPlans || controls.HoldBriefs || !hermes.Ready;
+            if (!blocked && controls.Budget.HasValue)
+            {
+                var usage = await new ExecutiveDesk(db, tenant, hermes).UsageAsync(controls,
+                    OperationsDesk.MonthStart(SalesBook.Today), DateTimeOffset.UtcNow);
+                var handoff = turn.PlanId != null && await Plans.AnyAsync(p => p.Id == turn.PlanId && p.Handoff != "");
+                blocked = OperationsDesk.BudgetIssue(controls, usage.Cost, handoff ? 2 : 1) != null;
+            }
+            if (blocked)
+            {
+                turn.State = DraftState.Dismissed;
+                turn.Outcome = "Recovery stopped. Check admin access, Hermes, CEO pauses and budget.";
+                await db.SaveChangesAsync();
+                return;
+            }
+        }
         turn.Started = DateTimeOffset.UtcNow;
         turn.State = DraftState.Running;
         await db.SaveChangesAsync(); // State concurrency token claims the job across replicas.
@@ -108,13 +128,15 @@ public sealed partial class ExpertDesk(TuesdayDbContext db, ITenantContext tenan
     }
 }
 
-public sealed class DraftWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<DraftWorker> log) : BackgroundService
+public sealed class DraftWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<DraftWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        var pulse = pulses.Register("Expert drafts", timer.Period);
         while (await timer.WaitForNextTickAsync(token))
         {
+            pulse.Tick();
             foreach (var section in config.GetSection("Hermes:Tenants").GetChildren())
             {
                 if (!Guid.TryParse(section.Key, out var tenant)) continue;

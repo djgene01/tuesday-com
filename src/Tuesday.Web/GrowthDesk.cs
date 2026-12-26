@@ -124,13 +124,15 @@ public sealed class GrowthDesk(TuesdayDbContext db, ITenantContext tenant, Execu
     }
 }
 
-public sealed class GrowthWorker(IServiceScopeFactory factory, ILogger<GrowthWorker> log) : BackgroundService
+public sealed class GrowthWorker(IServiceScopeFactory factory, ILogger<GrowthWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+        var pulse = pulses.Register("Growth Director", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 var now = DateTimeOffset.UtcNow;

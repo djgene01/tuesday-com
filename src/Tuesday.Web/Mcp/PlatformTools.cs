@@ -10,6 +10,14 @@ public sealed partial class MainAgent
     private void PlatformTools()
     {
         SalesTools();
+        Add("operations", "Check worker polling, connection settings, delivery alerts, estimated ZAR usage, own plans and recent failed drafts. No credentials or live probes. A null blocked field means retry is available.", false, async a =>
+            await Get<OperationsDesk>().Read(ct));
+        Add("retry_draft", "Queue one recovery for your failed root draft from operations. Requires confirm=true for possible model charges. Never sends or publishes. Use the original failed ID for deduplication.", true, async a =>
+        {
+            var result = await Get<OperationsDesk>().Retry(a.Key(), a.Bool("confirm"), ct);
+            Saved(result.Error);
+            return new { queued = result.Id, link = "/executive/operations" };
+        }, Id(), Flag("confirm"));
         Add("list_execution","List your execution tasks, revisions and linked outputs. Private briefing text stays in the portal.",false,async a =>
         {
             var plan = await Get<ExecutionDesk>().Read(ct);
@@ -67,7 +75,7 @@ public sealed partial class MainAgent
                 r.Checks,
                 hermesReady = Hermes.Ready,
                 managedProfiles = Hermes.Managed,
-                next = new[] { "tuesday_list_agents", "tuesday_list_runs", "tuesday_list_deals", "tuesday_list_campaigns", "tuesday_list_boards" },
+                next = new[] { "tuesday_operations", "tuesday_list_agents", "tuesday_list_runs", "tuesday_list_deals", "tuesday_list_campaigns", "tuesday_list_boards" },
                 portal = new { approvals = "/executive?view=approvals", integrations = "/integrations/settings", providers = "/agents/hermes", access = "/partners/manage" }
             };
         }, N("days", 365));

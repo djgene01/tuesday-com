@@ -44,6 +44,10 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Token"] = "fixture",
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
+            .AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider())
+            .AddScoped<ConnectionStore>().AddSingleton<WorkerPulses>().AddScoped<OperationsDesk>()
+            .AddScoped<BusinessOrchestrator>().AddScoped<FinancialDirector>().AddScoped<FreedomDesk>()
+            .AddScoped<DepartmentManagers>().AddScoped<ExecutionActions>().AddScoped<SalesBook>()
             .AddScoped<ExecutionDesk>().AddScoped<KnowledgeDesk>().AddScoped<KnowledgeImports>().AddScoped<ProductLaunches>().AddScoped<GrowthDesk>().AddScoped<CustomerDesk>().AddScoped<ExecutiveDesk>().AddScoped<MarketingDesk>().AddScoped<IntegrationDesk>().AddScoped<ChannelGateway>()
             .AddHttpClient().AddScoped(_ => new HttpClient(new MockPublisher(this))).AddScoped<HermesExperts>().AddScoped<VisualDesk>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -88,12 +92,12 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         Assert.Equal(init.GetProperty("serverInfo").GetProperty("version").GetString(),
             first.GetProperty("_meta").GetProperty("version").GetString());
         Assert.DoesNotContain("tuesday_update_execution",first.ToString());
-        Assert.Equal(31,first.GetProperty("tools").GetArrayLength());
+        Assert.Equal(32,first.GetProperty("tools").GetArrayLength());
         Assert.Contains("tuesday_knowledge_files",first.ToString());
         Assert.DoesNotContain("tuesday_approve_knowledge",first.ToString());
         var manage = (await Rpc(await Tokens.IssueMcpAsync(company,owner,"Manage",true),"tools/list",new {})).GetProperty("result");
         Assert.Contains("tuesday_approve_knowledge",manage.ToString());
-        Assert.Equal(63,manage.GetProperty("tools").GetArrayLength());
+        Assert.Equal(65,manage.GetProperty("tools").GetArrayLength());
         Assert.Contains("tuesday_save_subscription",manage.ToString());
         Assert.NotEqual(first.GetProperty("_meta").GetProperty("catalog").GetString(),
             manage.GetProperty("_meta").GetProperty("catalog").GetString());
@@ -240,6 +244,29 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         var entry = await db.Set<KnowledgeEntry>().SingleAsync();
         Assert.Null(entry.PartnerId);
         Assert.False(entry.AgentUse);
+    }
+
+    [Fact]
+    public async Task OperationsReportProtectsPrivateDataAndRecoveryRequiresManagement()
+    {
+        var read = await Issue(false);
+        await using var db = CreateDbContext();
+        var job = new ExpertTurn { TenantId = company, OwnerId = owner, Expert = "Sales Director",
+            Brief = "Private draft", State = DraftState.Failed, Started = DateTimeOffset.UtcNow };
+        db.Add(new ExpertTurn { TenantId = company, OwnerId = Guid.NewGuid(), Expert = "Private name",
+            Brief = "Private brief", State = DraftState.Running, Started = DateTimeOffset.UtcNow.AddMinutes(-12) });
+        db.AddRange(job, new ExpertTurn { TenantId = company, OwnerId = Guid.NewGuid(), Expert = "Private custom name",
+            Brief = "Other draft", State = DraftState.Failed, Started = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        var report = (await Rpc(read,"tools/call",new { name = "tuesday_operations", arguments = new {} })).GetProperty("result");
+        Assert.False(report.GetProperty("isError").GetBoolean(), report.ToString());
+        Assert.DoesNotContain("Private", report.ToString());
+        Assert.DoesNotContain("fixture", report.ToString());
+        Assert.Equal(1, report.GetProperty("structuredContent").GetProperty("failedDrafts").GetInt32());
+        Assert.Equal(1, report.GetProperty("structuredContent").GetProperty("late").GetInt32());
+        Assert.Contains("Custom experts",report.ToString());
+        var command = new { name = "tuesday_retry_draft", arguments = new { id = job.Id, confirm = true } };
+        Assert.True((await Rpc(read,"tools/call",command)).TryGetProperty("error",out _));
     }
 
     [Fact]

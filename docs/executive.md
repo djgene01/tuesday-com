@@ -27,6 +27,16 @@ The existing 30-second worker checks configured tenants and rechecks admin membe
 
 Run `./scripts/test-portal.ps1` for the automated suite. The browser pilot uses temporary PostgreSQL and Redis, synthetic records and a local Hermes gateway with toolsets disabled.
 
+## Operations
+
+Open **Command centre → Operations** as an administrator. [Example with fictional data](assets/operations.jpg). Refresh to take another snapshot. Company numbers cover all users in this workspace. The automation roster, execution tasks, reviews and recovery queue belong to the signed-in administrator.
+
+- **Company queue** groups waiting and running drafts and images by role. Custom expert names stay private. A job counts as delayed after ten minutes past its due or start time. For scheduled images the queue clock starts at creation.
+- **Company costs** reuse the CEO overview’s month-to-date counts and estimated rates. Expand expert costs for a role breakdown. A missing rate means a total may be unavailable. The estimate excludes provider billing adjustments and does not reserve budget across concurrent jobs.
+- **Draft recovery** lists the latest 20 failed drafts from the last 30 days. Review the failure and original brief, fix the cause, confirm model usage and choose **Retry once**. This queues a private draft using current context. A configured handoff may also run. Pauses, stale plans, newer plan runs, delegated drafts and repeated recovery attempts can block the action. Recovery checks admin access, Hermes settings, CEO holds and the estimated budget again at dispatch. Open Experts to review the result. Image jobs and outbound deliveries require separate review.
+- **Integration health** checks local configuration for Hermes, Google reporting and six delivery channels. It flags expired or locked credentials, expirations within seven days, rejected last decisions, paused and uncertain sends. Check the outbox before taking action. A configured provider can still refuse a request.
+- **Worker activity** shows when each loop last started polling on the current server. A restart clears these times. Starting is normal until the first poll. Delayed means no poll for three intervals or three minutes, whichever is longer. Inspect service logs and long-running jobs before intervening. This page cannot detect a completely offline host.
+
 ## CEO overview
 
 Open **Command centre → CEO overview** as a tenant administrator. [Example with simulated data](assets/ceo.jpg). The first five inbox links open requests in their source workspaces. The full inbox includes outbound requests, internal creative reviews and the current admin’s private expert drafts. Partner assignments remain separate.

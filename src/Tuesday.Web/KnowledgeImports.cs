@@ -138,13 +138,15 @@ public sealed class KnowledgeImports(TuesdayDbContext db, ITenantContext tenant)
     }
 }
 
-public sealed class KnowledgeWorker(IServiceScopeFactory factory, ILogger<KnowledgeWorker> log) : BackgroundService
+public sealed class KnowledgeWorker(IServiceScopeFactory factory, ILogger<KnowledgeWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
+        var pulse = pulses.Register("Knowledge imports", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 await using var batch = factory.CreateAsyncScope();

@@ -10,13 +10,15 @@ using Tuesday.Infrastructure.Queries;
 
 namespace Tuesday.Web;
 
-public sealed class OrchestratorWorker(IServiceScopeFactory factory, ILogger<OrchestratorWorker> log) : BackgroundService
+public sealed class OrchestratorWorker(IServiceScopeFactory factory, ILogger<OrchestratorWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var pulse = pulses.Register("Orchestrator", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 var now = DateTimeOffset.UtcNow;

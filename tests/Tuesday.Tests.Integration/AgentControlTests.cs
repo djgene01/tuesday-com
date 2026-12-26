@@ -389,6 +389,68 @@ public sealed class AgentControlTests : IDisposable
         }
     }
 
+    private OperationsDesk Recovery(TuesdayDbContext context) =>
+        new(context, caller, new ExecutiveDesk(context, caller, hermes), hermes,
+            null!, new WorkerPulses(), null!, null!, null!, null!);
+
+    [Fact]
+    public void WorkerHeartbeatSeparatesInitialPollingFromDelayedLoops()
+    {
+        var pulses = new WorkerPulses();
+        var pulse = pulses.Register("Test",TimeSpan.FromSeconds(30));
+        Assert.Equal("Starting", Assert.Single(pulses.Read(DateTimeOffset.UtcNow)).State);
+        pulse.Tick();
+        Assert.Equal("Polling", Assert.Single(pulses.Read(DateTimeOffset.UtcNow)).State);
+        Assert.Equal("Delayed", Assert.Single(pulses.Read(DateTimeOffset.UtcNow.AddMinutes(4))).State);
+    }
+
+    [Fact]
+    public async Task RecoveryIsPrivateSingleUseAndRechecksControlsAtDispatch()
+    {
+        var job = new ExpertTurn { TenantId = tenant, OwnerId = owner, Expert = "Sales Director", Brief = "Private",
+            State = DraftState.Failed, Started = DateTimeOffset.UtcNow };
+        db.Add(job);
+        await db.SaveChangesAsync();
+        var ops = Recovery(db);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ops.Retry(job.Id,true,default));
+        caller.Resolve(tenant,Guid.NewGuid(),TenantRole.Admin);
+        Assert.Null((await ops.Retry(job.Id,true,default)).Id);
+        caller.Resolve(tenant,owner,TenantRole.Admin);
+        Assert.Null((await ops.Retry(job.Id,false,default)).Id);
+        var ceo = new ExecutiveDesk(db,caller,hermes);
+        Assert.True(await ceo.SetControlsAsync(new(TextRate:5,Budget:4)));
+        Assert.Null((await ops.Retry(job.Id,true,default)).Id);
+        Assert.True(await ceo.SetControlsAsync(new(TextRate:5,Budget:7,Revision:1)));
+        var next = (await ops.Retry(job.Id,true,default)).Id;
+        Assert.NotNull(next);
+        Assert.Null((await ops.Retry(job.Id,true,default)).Id);
+        Assert.Equal(DraftState.Retried, job.State);
+        Assert.Single(db.AuditEntries.Where(x => x.Action == "operations.retry"));
+        Assert.True(await ceo.SetControlsAsync(new(HoldPlans:true,Revision:2)));
+        await desk.RunDueAsync(next.Value);
+        Assert.Equal(DraftState.Dismissed,(await desk.Mine.SingleAsync(x => x.Id == next)).State);
+        Assert.Empty(recorder.Calls);
+    }
+
+    [Fact]
+    public async Task RecoveryCannotReplayHandoffsRetriesOrSupersededPlans()
+    {
+        caller.Resolve(tenant,owner,TenantRole.Admin);
+        var plan = new AgentPlan { TenantId = tenant, OwnerId = owner, Expert = ExpertDesk.Director, Revision = 2 };
+        db.Add(plan);
+        foreach (var type in new[] { "Recovery", "Delegated", "Old plan" })
+        {
+            var job = new ExpertTurn { TenantId = tenant, OwnerId = owner, Expert = plan.Expert,
+                Brief = "Private", State = DraftState.Failed, Started = DateTimeOffset.UtcNow,
+                PlanId = type == "Old plan" ? plan.Id : null, PlanRevision = 1,
+                ParentId = type == "Delegated" ? Guid.NewGuid() : null, Trigger = type };
+            db.Add(job);
+            await db.SaveChangesAsync();
+            Assert.Null((await Recovery(db).Retry(job.Id,true,default)).Id);
+        }
+        Assert.Empty(await desk.Mine.Where(x => x.State == DraftState.Scheduled).ToListAsync());
+    }
+
     public void Dispose()
     {
         db.Dispose();

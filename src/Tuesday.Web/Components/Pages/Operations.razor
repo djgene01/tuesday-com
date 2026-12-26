@@ -1,0 +1,173 @@
+@page "/executive/operations"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
+@inject OperationsDesk Desk
+@inject NavigationManager Nav
+@using System.Globalization
+
+<PageTitle>Operations · Tuesday</PageTitle>
+@if (snapshot is { } s)
+{
+    var delayed = s.DelayedWorkers;
+    var used = s.Cost.HasValue && s.Budget > 0 ? s.Cost.Value / s.Budget.Value * 100 : (decimal?)null;
+    <main class="ops" data-enhance-nav="false">
+        <header>
+            <div><a href="/executive">← Command centre</a><h1>Operations</h1></div>
+            <div class="op-actions"><span>Snapshot · @Clock(s.AsOf) SAST</span>
+                <a class="op-button" href="/executive/operations">↻ Refresh</a></div>
+        </header>
+        @if (error != null) { <p role="alert">@error</p> }
+        @if (Queued) { <p role="status">Recovery queued. Check <a href="/experts">Experts</a> for the result.</p> }
+        <nav aria-label="Operations sections">
+            <a href="@(s.Queue.Length > 0 ? "#queue" : "#agents")"><small>Company jobs</small><b>@s.Running running</b><span>@CeoReport.Count(s.ActivePlans, "recurring plan") · @s.Late delayed</span></a>
+            <a href="#recovery" class="@(s.FailedDrafts + s.FailedImages > 0 ? "warn" : "")"><small>My failures · 30d</small>
+                <b>@CeoReport.Count(s.FailedDrafts, "draft")</b><span>@CeoReport.Count(s.FailedImages, "image job") →</span></a>
+            <a href="#connections" class="@(s.ConnectionAlerts > 0 ? "warn" : "")"><small>Integrations</small><b>@CeoReport.Count(s.ConnectionAlerts, "alert")</b><span>Check @s.Connections.Count services →</span></a>
+            <a href="#workers" class="@(delayed > 0 ? "warn" : "")"><small>Server workers</small><b>@delayed delayed</b><span>@s.Workers.Count(x => x.State == "Polling") of @s.Workers.Length polling</span></a>
+        </nav>
+        @if (s.PublishingPaused || s.Held > 0 || s.Late > 0 || s.OverBudget || s.Overdue > 0)
+        {
+            <div class="op-flags">
+                @if (s.Held > 0) { <a href="/executive/ceo?view=controls">@CeoReport.Count(s.Held, "CEO pause") →</a> }
+                @if (s.PublishingPaused) { <a href="/integrations">Agent publishing paused →</a> }
+                @if (s.Late > 0) { <a href="#workers">@s.Late jobs delayed over 10 minutes →</a> }
+                @if (s.OverBudget) { <a href="#cost">Estimated budget reached →</a> }
+                @if (s.Overdue > 0) { <a href="/executive/execution">@s.Overdue overdue tasks →</a> }
+            </div>
+        }
+        @if (s.Queue.Length > 0)
+        {
+            <section id="queue">
+                <h2>Company queue</h2>
+                <p>Drafts and images by role. Waiting includes future scheduled jobs.</p>
+                @foreach (var row in s.Queue)
+                {
+                    <div class="op-row">
+                        <strong>@row.Role · @row.Kind</strong>
+                        <span>@row.Running running · @row.Waiting waiting · @row.Late delayed</span>
+                    </div>
+                }
+            </section>
+        }
+        <div class="op-grid">
+            <section id="agents">
+                <div class="op-head"><h2>My automations</h2><a href="/agents?view=history">History →</a></div>
+                <p>Latest plan run or current setting. Next run times use SAST.</p>
+                @foreach (var agent in s.Agents)
+                {
+                    <a class="op-row" href="@agent.Link">
+                        <div><strong>@agent.Name</strong><span>@agent.Mode</span></div>
+                        <div><em class="@Tone(agent.Status)">@agent.Status</em>
+                            @if (agent.Next is { } due) { <span>@Clock(due)</span> }</div>
+                    </a>
+                }
+            </section>
+            <div class="op-stack">
+                <section id="cost">
+                    <div class="op-head"><h2>Company costs</h2><a href="/executive/ceo?view=controls">Set rates →</a></div>
+                    <div class="op-cost">
+                        <small>Monthly estimate · ZAR</small>
+                        <b>@Money(s.Cost)</b>
+                        @if (used is decimal pct)
+                        {
+                            <progress value="@Math.Min(pct,100).ToString(CultureInfo.InvariantCulture)" max="100" aria-label="Monthly budget used"></progress>
+                            <span>@pct.ToString("N1")% of @Money(s.Budget)</span>
+                        }
+                        else { <span>@(s.Budget.HasValue ? "Check missing rates" : "No monthly budget set")</span> }
+                    </div>
+                    <p>Text @Money(s.TextRate) · Image @Money(s.ImageRate) per unit. Estimates use CEO activity counts. Provider bills may differ.</p>
+                    @foreach (var row in s.Usage)
+                    {
+                        <div class="op-row"><div><strong>@row.Kind</strong><span>@CeoReport.Count(row.Completed, "unit") · @row.Failed failed · @row.Waiting waiting</span></div>
+                            <strong>@Money(row.Completed == 0 ? 0m : row.Completed * (row.Kind == "Image jobs" ? s.ImageRate : s.TextRate))</strong></div>
+                    }
+                    @if (s.ByRole.Length > 0)
+                    {
+                        <details><summary>Expert draft costs by role</summary>
+                            @foreach (var row in s.ByRole)
+                            {
+                                <div class="op-row"><div>@row.Kind<span>@row.Completed completed · @row.Failed failed</span></div>
+                                    <strong>@Money(row.Completed == 0 ? 0m : row.Completed * s.TextRate)</strong></div>
+                            }
+                        </details>
+                    }
+                </section>
+                <section>
+                    <h2>My work</h2>
+                    <a class="op-row" href="/executive/execution"><strong>@CeoReport.Count(s.OpenTasks, "open task")</strong><span>@s.Overdue overdue →</span></a>
+                    <a class="op-row" href="/experts"><strong>@CeoReport.Count(s.AwaitingReview, "draft") to review</strong><span>Experts →</span></a>
+                </section>
+            </div>
+        </div>
+        <section id="recovery">
+            <div class="op-head"><h2>Draft recovery</h2><a href="/marketing/images">Image jobs · @s.FailedImages failed →</a></div>
+            <p>My latest 20 failures in the past 30 days. A retry uses the original brief with current context and may use model allowance, including a configured handoff. Nothing is published.</p>
+            @if (s.Failures.Count == 0) { <strong>No failed drafts to review.</strong> }
+            @foreach (var f in s.Failures)
+            {
+                <div class="op-row">
+                    <div><a href="@f.Link">@f.Expert · @Clock(f.When) →</a><span>@f.Reason</span></div>
+                    @if (f.Blocked != null) { <span>@f.Blocked</span> }
+                    else
+                    {
+                        <EditForm Model="model" FormName="@($"retry-{f.Id}")" method="post" OnSubmit="Retry">
+                            <input type="hidden" name="id" value="@f.Id" />
+                            <label><input type="checkbox" name="confirm" required /> Confirm usage</label>
+                            <button class="op-button">Retry once</button>
+                        </EditForm>
+                    }
+                </div>
+            }
+        </section>
+        <div class="op-grid">
+            <section id="connections">
+                <div class="op-head"><h2>Integration health</h2><a href="/integrations?view=outbox">Outbox →</a></div>
+                <p>Saved settings and latest decision for each current account. No live provider tests. Verify uncertain sends before taking action.</p>
+                @foreach (var c in s.Connections.OrderByDescending(x => x.Attention))
+                {
+                    <a class="op-row" href="@c.Link"><div><strong>@c.Name</strong>
+                        @if (c.LastDecision is { } date) { <span>@c.Outcome · @Clock(date)</span> }
+                        @if (c.Uncertain + c.Paused > 0) { <span>@c.Uncertain uncertain · @c.Paused paused</span> }
+                        </div><em class="@(c.Attention ? "warn" : Tone(c.Status))">@c.Status</em></a>
+                }
+            </section>
+            <section id="workers">
+                <h2>Worker activity</h2>
+                <p>Last poll on this server. Delayed after three intervals or three minutes, whichever is longer. A poll can include failed jobs.</p>
+                @foreach (var w in s.Workers.OrderByDescending(x => x.State == "Delayed"))
+                {
+                    <div class="op-row"><div><strong>@w.Name</strong><span>Every @w.IntervalSeconds seconds · @(w.LastPoll?.ToOffset(TimeSpan.FromHours(2)).ToString("HH:mm:ss") ?? "Waiting for first poll")</span></div>
+                        <em class="@Tone(w.State)">@w.State</em></div>
+                }
+            </section>
+        </div>
+    </main>
+}
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Queued { get; set; }
+    private OpsSnapshot? snapshot;
+    private readonly object model = new();
+    private string? error;
+    private static string Money(decimal? value) => value.HasValue ? $"R{value:N2}" : "Rate needed";
+    private static string Clock(DateTimeOffset date) => date.ToOffset(TimeSpan.FromHours(2)).ToString("dd MMM HH:mm");
+    private static string Tone(string status) => status switch
+    {
+        "Delayed" or "Failed" or "Stopped" or "Check task" => "warn",
+        "Ready" or "Polling" or "Enabled" or "Review" or "Configured" or "Linked" or "Done today" => "ok",
+        _ => ""
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Http.Response.Headers.CacheControl = "private, no-store";
+        snapshot = await Desk.Read(Http.RequestAborted);
+    }
+
+    private async Task Retry()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (!Guid.TryParse(form["id"], out var id)) { error = "Refresh and select a failed draft."; return; }
+        error = (await Desk.Retry(id, form.ContainsKey("confirm"), Http.RequestAborted)).Error;
+        if (error == null) Nav.NavigateTo("/executive/operations?queued=true");
+    }
+}

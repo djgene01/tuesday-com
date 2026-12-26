@@ -30,7 +30,7 @@ public sealed class Interaction : ITenantOwned
     public required string Note { get; init; }
 }
 
-public enum DraftState { Scheduled, Running, Review, Published, Dismissed, Failed }
+public enum DraftState { Scheduled, Running, Review, Published, Dismissed, Failed, Retried }
 
 public sealed class ExpertTurn : ITenantOwned
 {

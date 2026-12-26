@@ -5,13 +5,15 @@ using Tuesday.Infrastructure.Persistence;
 
 namespace Tuesday.Web;
 
-public sealed class LaunchWorker(IServiceScopeFactory factory, ILogger<LaunchWorker> log) : BackgroundService
+public sealed class LaunchWorker(IServiceScopeFactory factory, ILogger<LaunchWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        var pulse = pulses.Register("Product launches", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 await using var batch = factory.CreateAsyncScope();

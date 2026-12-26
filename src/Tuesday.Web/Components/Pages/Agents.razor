@@ -16,6 +16,7 @@
         <div class="actions">
             @if (Hermes.Managed) { <a class="btn" href="/agents/hermes">Hermes agents &amp; models →</a> }
             else { <span class="status @(Hermes.Ready ? "active" : "")">@(Hermes.Ready ? "Hermes configured" : "Setup required")</span> }
+            <AuthorizeView Policy="capability:ManageTenant"><a class="btn" href="/executive/operations">Operations</a></AuthorizeView>
             <a class="btn integrations-link" href="/integrations">Integrations</a>
             <a class="btn" href="/experts"><Icon Name="IconName.Sparkle" Class="h-4 w-4" /> Ask an expert</a>
         </div>

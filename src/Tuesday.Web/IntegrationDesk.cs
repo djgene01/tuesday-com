@@ -252,13 +252,15 @@ public sealed partial class IntegrationDesk(TuesdayDbContext db, ITenantContext 
     }
 }
 
-public sealed class FollowWorker(IServiceScopeFactory factory, ILogger<FollowWorker> log) : BackgroundService
+public sealed class FollowWorker(IServiceScopeFactory factory, ILogger<FollowWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         using var clock = new PeriodicTimer(TimeSpan.FromMinutes(5));
+        var pulse = pulses.Register("Sales follow-ups", clock.Period);
         while (await clock.WaitForNextTickAsync(token))
         {
+            pulse.Tick();
             try
             {
                 await using var scope = factory.CreateAsyncScope();

@@ -219,13 +219,15 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
     }
 }
 
-public sealed class AnalyticsWorker(IServiceScopeFactory factory, ILogger<AnalyticsWorker> log) : BackgroundService
+public sealed class AnalyticsWorker(IServiceScopeFactory factory, ILogger<AnalyticsWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var pulse = pulses.Register("Analytics collection", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 await using var batch = factory.CreateAsyncScope();

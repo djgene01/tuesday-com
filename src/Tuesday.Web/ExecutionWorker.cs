@@ -5,13 +5,15 @@ using Tuesday.Infrastructure.Persistence;
 
 namespace Tuesday.Web;
 
-public sealed class ExecutionWorker(IServiceScopeFactory factory, ILogger<ExecutionWorker> log) : BackgroundService
+public sealed class ExecutionWorker(IServiceScopeFactory factory, ILogger<ExecutionWorker> log, WorkerPulses pulses) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var pulse = pulses.Register("Execution & managers", timer.Period);
         while (await timer.WaitForNextTickAsync(ct))
         {
+            pulse.Tick();
             try
             {
                 await using var batch = factory.CreateAsyncScope();
