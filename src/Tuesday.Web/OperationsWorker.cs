@@ -68,7 +68,7 @@ public sealed class OperationsWorker(IServiceScopeFactory factory, WorkerPulses 
             var refreshed = false;
             foreach (var item in snapshot.Connections.Where(x => x.Status is "Enabled" or "Configured" or "Expires soon" or "Linked"))
             {
-                if (item.Probe?.Checked > DateTimeOffset.UtcNow.AddHours(-6)) continue;
+                if (item.Probe?.Due(DateTimeOffset.UtcNow) == false) continue;
                 if (!(await monitor.Policy(ct)).ScheduledChecks) break;
                 try
                 {

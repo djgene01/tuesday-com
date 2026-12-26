@@ -7,7 +7,13 @@ using Tuesday.Domain.Workspaces;
 
 namespace Tuesday.Web;
 
-public sealed record ProbeResult(string Name, string State, string Detail, DateTimeOffset Checked);
+public sealed record ProbeResult(string Name, string State, string Detail, DateTimeOffset Checked,
+    DateTimeOffset? NextCheck = null)
+{
+    // Older checks have no retry metadata. Confirm an unresolved failure once after upgrade.
+    public bool Due(DateTimeOffset now) =>
+        (NextCheck ?? (State == "Failed" ? Checked.AddMinutes(2) : Checked.AddHours(6))) <= now;
+}
 
 // Use only provider identity endpoints and existing OAuth exchanges. Never call delivery or model endpoints.
 // Results are retained and may be shown to agents, so keep all account and response data out of the text.
@@ -21,7 +27,11 @@ public sealed class OperationsChecks(HttpClient http, ITenantContext tenant, Con
         if (name is not ("Hermes" or "Google reporting") && !Enum.GetNames<Channel>().Contains(name))
             throw new ArgumentException("Unsupported integration.", nameof(name));
 
-        ProbeResult Result(string state, string detail) => new(name, state, detail, DateTimeOffset.UtcNow);
+        ProbeResult Result(string state, string detail, bool transient = false)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return new(name, state, detail, now, transient ? now.AddMinutes(2) : now.AddHours(6));
+        }
         ct.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -84,7 +94,16 @@ public sealed class OperationsChecks(HttpClient http, ITenantContext tenant, Con
                 _ => throw new InvalidOperationException()
             };
             checkingDeliveryIdentity = true;
-            var profile = await Get(url, bearer, token);
+            JsonElement profile;
+            try { profile = await Get(url, bearer, token); }
+            catch (HttpRequestException ex) when (channel == Channel.Facebook && (int?)ex.StatusCode >= 500)
+            {
+                // A Page category lookup can fail independently. A reduced identity response is partial evidence.
+                profile = await Get(graph + "/me?fields=id", bearer, token);
+                if (Field(profile, "id") == connection.Account)
+                    return Result("Limited", $"Page ID verified. Facebook returned HTTP {(int)ex.StatusCode.Value} for category details. Posting rights untested.");
+                return Result("Failed", "Facebook did not confirm the selected Page ID. Check the connection.");
+            }
             var account = connection.Account;
             if (channel == Channel.LinkedIn && account.StartsWith("urn:li:organization:", StringComparison.Ordinal)
                 && Field(profile, "sub").Length > 0)
@@ -103,7 +122,7 @@ public sealed class OperationsChecks(HttpClient http, ITenantContext tenant, Con
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return Result("Failed", "The provider check timed out. Try later.");
+            return Result("Failed", "The provider check timed out. Try later.", true);
         }
         catch (HttpRequestException ex)
         {
@@ -115,7 +134,9 @@ public sealed class OperationsChecks(HttpClient http, ITenantContext tenant, Con
                 HttpStatusCode.Unauthorized => Result("Failed", "Credentials rejected. Check sign-in and reconnect."),
                 HttpStatusCode.BadRequest => Result("Failed", "Provider rejected the check. Review credentials and API version."),
                 HttpStatusCode.TooManyRequests => Result("Failed", "Provider rate limit reached. Try later."),
-                _ => Result("Failed", "Could not verify the provider. Check network and service availability.")
+                null => Result("Failed", $"Network failure ({ex.HttpRequestError}). Check service availability.", true),
+                var status => Result("Failed", $"Provider check returned HTTP {(int)status.Value}. Check service availability.",
+                    (int)status.Value >= 500 || status == HttpStatusCode.RequestTimeout)
             };
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException

@@ -78,6 +78,36 @@ public sealed class OperationsChecksTests : IDisposable
     }
 
     [Fact]
+    public async Task TemporaryProviderErrorsGetOneEarlyConfirmationAndSafeStatus()
+    {
+        Configure("LinkedIn", "urn:li:person:member");
+        transport.Status = HttpStatusCode.ServiceUnavailable;
+        var failed = await checks.Check("LinkedIn", default);
+        Assert.Contains("HTTP 503", failed.Detail);
+        Assert.DoesNotContain("private", failed.Detail);
+        Assert.False(failed.Due(failed.Checked.AddMinutes(1)));
+        Assert.True(failed.Due(failed.Checked.AddMinutes(2)));
+        transport.Status = HttpStatusCode.Unauthorized;
+        var denied = await checks.Check("LinkedIn", default);
+        Assert.False(denied.Due(denied.Checked.AddMinutes(2)));
+        Assert.True(denied.Due(denied.Checked.AddHours(6)));
+    }
+
+    [Fact]
+    public async Task FacebookCanConfirmOnlyPageIdentityWhenCategoryLookupFails()
+    {
+        Configure("Facebook", "123456");
+        transport.FailCategory = true;
+        var result = await checks.Check("Facebook", default);
+        Assert.Equal("Limited", result.State);
+        Assert.Contains("HTTP 500", result.Detail);
+        Assert.Equal(2, transport.Routes.Count);
+        Configure("Facebook", "654321");
+        Assert.Equal("Failed", (await checks.Check("Facebook", default)).State);
+        Assert.False(store.Read("Facebook").Enabled);
+    }
+
+    [Fact]
     public async Task ManualMailCheckPreservesProviderRotationButAutomaticCheckNeverRotates()
     {
         Assert.Null(await store.LinkAsync("Outlook", 0, new()
@@ -147,6 +177,7 @@ public sealed class OperationsChecksTests : IDisposable
         public List<string> Routes { get; } = [];
         public HttpStatusCode Status = HttpStatusCode.OK;
         public bool ToolsEnabled;
+        public bool FailCategory;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -160,6 +191,8 @@ public sealed class OperationsChecksTests : IDisposable
                     { Content = JsonContent.Create(new { access_token = "fixture", refresh_token = "replacement" }) });
             }
             Assert.Equal(HttpMethod.Get, request.Method);
+            if (FailCategory && uri.Query.Contains("category"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
             Assert.Equal("Bearer fixture", request.Headers.Authorization?.ToString());
             Assert.DoesNotContain("fixture", uri.Query);
             return Task.FromResult(new HttpResponseMessage(Status)

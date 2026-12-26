@@ -196,8 +196,8 @@ dotnet test Tuesday.slnx -c Release --no-build
 | --- | ---: | --- |
 | Unit | 107 | Permissions, projections, sanitising and automation rules |
 | Isolation | 39 | Cross-tenant access and data boundaries |
-| Integration | 231 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
-| **Total** | **377** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
+| Integration | 233 | Authentication, boards, CRM, marketing, partners, experts, channels, reporting and Academy |
+| **Total** | **379** | [Latest CI runs](https://github.com/djgene01/tuesday-com/actions/workflows/ci.yml) |
 
 ## Contributing
 

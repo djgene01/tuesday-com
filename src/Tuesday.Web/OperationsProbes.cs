@@ -56,7 +56,7 @@ public sealed class OperationsProbes(TuesdayDbContext db, ITenantContext tenant,
             return (null, "A check just ran or is in progress. Refresh in a minute.");
         if (!manual)
         {
-            if (last?.Result?.Checked > now.AddHours(-6)) return (null, null);
+            if (last?.Result?.Due(now) == false) return (null, null);
             if (Enum.TryParse<Channel>(name, out var channel) && !ChannelGateway.Describe(channel, store.Read(name)).Enabled)
                 return (null, null);
             if ((name is "Gmail" or "Outlook") && string.IsNullOrWhiteSpace(store.Read(name).Token) &&
@@ -75,6 +75,8 @@ public sealed class OperationsProbes(TuesdayDbContext db, ITenantContext tenant,
         catch (DbUpdateException) { db.ChangeTracker.Clear(); return (null, "Check unavailable. Refresh and try again."); }
 
         var result = await checks.Check(name, ct, allowRefresh: manual);
+        if (result.State == "Failed" && last?.Result?.State == "Failed")
+            result = result with { NextCheck = result.Checked.AddHours(6) };
         if (!await Authorized(ct)) throw new UnauthorizedAccessException();
         var current = Version(name);
         // Mail checks can themselves save a rotated token. Any unrelated edit invalidates the result.
