@@ -67,6 +67,10 @@ public sealed class AcademyTests
         Assert.Empty(await school.EarnedAsync("practical1", default));
         await school.SaveAsync("practical2", null, default);
         Assert.Equal(2, (await school.EarnedAsync("practical1", default)).Length);
+        await school.SaveAsync("intro", null, default);
+        var progress = await school.ProgressAsync(school.Lessons.Single(x => x.Id == "practical2"), default);
+        Assert.Equal(3, progress.Count);
+        Assert.Equal(2, progress.Earned.Length);
         ctx.Resolve(tenant, Guid.NewGuid(), TenantRole.Member);
         Assert.Empty(await school.EarnedAsync("practical1", default));
         Assert.False(await school.Mine.AnyAsync());

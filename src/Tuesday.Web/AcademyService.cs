@@ -16,9 +16,16 @@ public sealed class AcademyService(TuesdayDbContext db, ITenantContext tenant)
     {
         var first = Lessons.FirstOrDefault(x => x.Practical && x.Id == path);
         if (first == null) return [];
-        var required = Lessons.Where(x => x.Practical && x.Path == first.Path).ToArray();
+        return (await ProgressAsync(first, ct)).Earned;
+    }
+
+    public async Task<(int Count, AcademyLesson[] Earned)> ProgressAsync(AcademyLesson lesson, CancellationToken ct)
+    {
         var completed = await Mine.Where(x => x.Completed).Select(x => x.Lesson).ToListAsync(ct);
-        return required.All(x => completed.Contains(x.Id)) ? required : [];
+        var lessons = Lessons;
+        var required = lessons.Where(x => x.Practical && x.Path == lesson.Path).ToArray();
+        return (lessons.Count(x => completed.Contains(x.Id)),
+            required.All(x => completed.Contains(x.Id)) ? required : []);
     }
 
     public async Task SaveAsync(string lesson, int? seconds, CancellationToken token)
@@ -83,8 +90,11 @@ public static class AcademyEndpoints
             {
                 if (lesson.Practical && form["practice"] != "yes") return Results.BadRequest();
                 var correct = answer == lesson.Correct;
-                if (correct) await academy.SaveAsync(lesson.Id, null, token);
-                return Results.Ok(new { correct, lesson.Explanation });
+                if (!correct) return Results.Ok(new { correct, lesson.Explanation });
+                await academy.SaveAsync(lesson.Id, null, token);
+                // Other tabs may have completed a lesson since this page was loaded.
+                var progress = await academy.ProgressAsync(lesson, token);
+                return Results.Ok(new { correct, lesson.Explanation, progress.Count, earned = progress.Earned.Length > 0 });
             }
             var question = form["question"].ToString().Trim();
             if (action != "coach" || question.Length is < 3 or > 500) return Results.BadRequest();

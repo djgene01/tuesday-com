@@ -87,6 +87,7 @@ public sealed class GrowthTests
         var key = JsonSerializer.Serialize(new { type = "service_account", client_email = "report@example.org", private_key = rsa.ExportPkcs8PrivateKeyPem() });
         using var client = new HttpClient(new SearchApi());
         var collector = new AnalyticsCollection(db,tenant,null!,new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),new AnalyticsReader(client));
+        Assert.NotNull(await collector.Configure(campaign.Id,"Search",0,"sc-domain:example.org","https://elsewhere.org/demo",key,false,false));
         Assert.Null(await collector.Configure(campaign.Id,"Search",0,"sc-domain:example.org","https://example.org/demo",key,false,false));
         await collector.Collect(AnalyticsCollection.Key(campaign.Id,"Search"),1,default);
         var director = new SeoDirector(db,tenant,collector,new KnowledgeImports(db,tenant));

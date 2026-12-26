@@ -42,7 +42,7 @@
                 <h2>@featured.Title</h2>
                 <p>@featured.Summary</p>
                 <a href="@featured.Url" class="ac-button">
-                    @(Done(featured) ? "Revisit lesson" : featured.Seconds > 0 ? Resume > 0 ? $"Resume at {Stamp(Resume)}" : "Watch training" : "Start lesson") &nbsp; →
+                    @(Done(featured) ? "Revisit lesson" : featured.Seconds > 0 ? Position(featured) > 0 ? $"Resume at {Stamp(Position(featured))}" : "Watch training" : "Start lesson") &nbsp; →
                 </a>
             </div>
             <svg viewBox="0 0 500 290" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
@@ -128,7 +128,7 @@
         {
             <div class="ac-classroom">
                 <div>
-                    <video controls playsinline preload="metadata" poster="@($"/academy/media/{(lesson.Practical ? lesson.Id : "cover")}.jpg")" data-resume="@Resume"
+                    <video controls playsinline preload="metadata" poster="@($"/academy/media/{(lesson.Practical ? lesson.Id : "cover")}.jpg")" data-resume="@Resume.ToString(CultureInfo.InvariantCulture)"
                            src="@($"/academy/media/{lesson.Id}.mp4")" aria-label="@lesson.Title">
                         <track kind="captions" label="English" srclang="en" src="@($"/academy/media/{(lesson.Practical ? lesson.Id : "english")}.vtt")" />
                     </video>
@@ -179,9 +179,10 @@
                         }
                     </div>
                     <p role="status" data-feedback>@(Done(lesson) ? "✓ Complete. " + lesson.Explanation : "Choose one answer to finish the lesson.")</p>
-                    @if (lesson.Practical && lessons.Where(x => x.Path == lesson.Path && x != lesson).All(Done))
+                    @if (lesson.Practical)
                     {
-                        <a data-certificate hidden="@(!Done(lesson))" href="@Certificate(lesson)">View path certificate →</a>
+                        var earned = lessons.Where(x => x.Path == lesson.Path).All(Done);
+                        <a data-certificate hidden="@(!earned)" href="@Certificate(lesson)">View path certificate →</a>
                     }
                     <a class="ac-button" data-next href="@(next?.Url ?? "/academy")" hidden="@(!Done(lesson))">@(next == null ? "Back to the library" : "Next · " + next.Title) →</a>
                 </section>
@@ -234,9 +235,9 @@
     private string Certificate(AcademyLesson item) => "/academy/certificate/" + lessons.First(x => x.Path == item.Path).Id;
     private int Position(AcademyLesson item) => progress.GetValueOrDefault(item.Id) is { Seconds: > 0 } p &&
         p.Seconds < item.Seconds - 3 ? p.Seconds : 0;
-    private int Resume => lesson is { Seconds: > 0 } video && int.TryParse(Chapter, out var i) &&
+    private double Resume => lesson is { Seconds: > 0 } video && int.TryParse(Chapter, out var i) &&
         i >= 0 && i < AcademyCatalog.Parts(video.Id).Length
-        ? (int)Math.Ceiling(AcademyCatalog.Parts(video.Id)[i].Start)
+        ? AcademyCatalog.Parts(video.Id)[i].Start
         : (lesson ?? featured) is { } selected ? Position(selected) : 0;
     private static string Stamp(int seconds) => $"{seconds/60:00}:{seconds%60:00}";
     private static IconName Symbol(string path) => path switch

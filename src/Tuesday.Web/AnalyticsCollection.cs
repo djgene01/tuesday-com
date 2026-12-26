@@ -57,9 +57,8 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 if (stream == "Website" && (!Regex.IsMatch(account, @"\A[0-9]{1,24}\z") || filter.Length is 0 or > 256))
                     return "Enter the numeric property ID and exact campaign name.";
                 if (stream == "Search" && (account.Length > 500 || filter.Length > 1500 ||
-                    !(account.StartsWith("sc-domain:", StringComparison.Ordinal) || account.StartsWith("https://", StringComparison.Ordinal)) ||
-                    !Uri.TryCreate(filter, UriKind.Absolute, out var page) || page.Scheme != "https"))
-                    return "Check the site property and exact HTTPS page.";
+                    !MatchesSite(account, filter)))
+                    return "Choose a canonical HTTPS page inside this Search Console property.";
                 if (googleRevision.HasValue)
                 {
                     var grant = connections.ReportsGrant();
@@ -67,7 +66,6 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                     var options = await reader.Properties(connections,grant.Owner,stream,ct);
                     if (options.Issue != null) return options.Issue;
                     if (!options.Properties.Any(x => x.Id == account)) return "Select an accessible property.";
-                    if (stream == "Search" && !MatchesSite(account,filter)) return "Choose a canonical HTTPS page inside this property.";
                     if (connections.ReportsGrant().Revision != grant.Revision) return "Google account changed. Refresh and reconnect.";
                     credential = "";
                     subject = grant.Owner;
@@ -121,6 +119,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
                 page.IdnHost.EndsWith("." + domain,StringComparison.OrdinalIgnoreCase);
         }
         return Uri.TryCreate(property,UriKind.Absolute,out var site) && site.Scheme == page.Scheme &&
+            site.UserInfo == "" && site.Fragment == "" && site.Query == "" &&
             site.Authority == page.Authority && page.AbsolutePath.StartsWith(site.AbsolutePath,StringComparison.Ordinal);
     }
 
@@ -138,7 +137,7 @@ public sealed class AnalyticsCollection(TuesdayDbContext db, ITenantContext tena
         var status = "";
         var alert = feed.Alert;
         var link = $"/marketing/collection?id={feed.Campaign}&stream={feed.Stream}";
-        var title = $"{feed.Stream} Â· {campaign?.Name}";
+        var title = $"{feed.Stream} · {campaign?.Name}";
         void Notify(string text) => db.Add(Notification.Create(row.TenantId, feed.Owner, NotificationKind.Automation,
             title[..Math.Min(100, title.Length)], text, link));
         if (campaign == null || tenant.Role != TenantRole.Admin) status = "Campaign or administrator unavailable.";

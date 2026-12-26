@@ -69,23 +69,28 @@ public sealed partial class IntegrationDesk
             .Select(m => m.UserId).ToListAsync();
         foreach (var user in admins)
             db.Add(Notification.Create(job.TenantId, user, NotificationKind.Automation,
-                $"{job.Channel} schedule · {job.State}", reason, "/integrations?view=outbox&id=" + job.Id));
+                $"{job.Channel} {(job.ScheduledAt == null ? "delivery" : "schedule")} · {job.State}", reason, "/integrations?view=outbox&id=" + job.Id));
     }
 
     public async Task RunScheduledAsync(Guid id)
     {
         var job = await db.Set<Delivery>().SingleOrDefaultAsync(x => x.Id == id && x.Reviewer == tenant.UserId);
         var now = DateTimeOffset.UtcNow;
-        if (job?.ScheduledAt == null || job.ScheduledAt > now || !ChannelGateway.Social(job.Channel)) return;
+        if (job == null || job.Reviewer == null) return;
+        // A process can stop after the provider receives an immediate or scheduled send.
+        // Preserve the claim and report uncertainty. Only due schedules may start a send.
         if (job.State == DeliveryState.Sending && job.Decided < now.AddMinutes(-10))
         {
             job.State = DeliveryState.Uncertain;
-            job.Result = "Publication was interrupted. Check for an existing post before any further action.";
-            var post = await db.Set<Creative>().SingleOrDefaultAsync(x => x.Id == job.CreativeId);
-            if (Admin && post?.State == CreativeState.Publishing)
-                new Tuesday.Infrastructure.Queries.MarketingDesk(db, tenant).RecordDelivery(post, job);
+            job.Result = "Delivery was interrupted. Check the provider before taking further action.";
+            if (Admin && job.CreativeId is Guid creativeId)
+            {
+                var post = await db.Set<Creative>().SingleOrDefaultAsync(x => x.Id == creativeId);
+                if (post?.State == CreativeState.Publishing)
+                    new Tuesday.Infrastructure.Queries.MarketingDesk(db, tenant).RecordDelivery(post, job);
+            }
         }
-        else if (job.State == DeliveryState.Scheduled)
+        else if (job.State == DeliveryState.Scheduled && job.ScheduledAt <= now && ChannelGateway.Social(job.Channel))
         {
             string? issue;
             if (!Admin) issue = "The scheduler no longer has administrator access.";
@@ -100,7 +105,7 @@ public sealed partial class IntegrationDesk
         }
         else return;
         job.ScheduleRevision++;
-        Audit(job, "schedule_attention");
+        Audit(job, job.ScheduledAt == null ? "delivery_attention" : "schedule_attention");
         await NotifyScheduleAsync(job, job.Result);
         await db.SaveChangesAsync();
     }
@@ -120,9 +125,10 @@ public sealed class SocialScheduler(IServiceScopeFactory factory, ILogger<Social
                 var now = DateTimeOffset.UtcNow;
                 var stale = now.AddMinutes(-10);
                 var jobs = await db.Set<Delivery>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.ScheduledAt <= now && x.Reviewer != null &&
-                        (x.State == DeliveryState.Scheduled || x.State == DeliveryState.Sending && x.Decided < stale))
-                    .OrderBy(x => x.ScheduledAt).Select(x => new { x.TenantId, x.Id, User = x.Reviewer!.Value })
+                    .Where(x => x.Reviewer != null &&
+                        (x.State == DeliveryState.Scheduled && x.ScheduledAt <= now ||
+                         x.State == DeliveryState.Sending && x.Decided < stale))
+                    .OrderBy(x => x.ScheduledAt ?? x.Decided).Select(x => new { x.TenantId, x.Id, User = x.Reviewer!.Value })
                     .Take(50).ToListAsync(ct);
                 await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
                     async (job, cancel) =>

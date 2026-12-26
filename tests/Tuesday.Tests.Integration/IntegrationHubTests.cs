@@ -469,6 +469,64 @@ public sealed class IntegrationHubTests : IDisposable
         return (post, job);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedPublicationIsFlaggedOnceWithoutReplaying(bool scheduled)
+    {
+        var (post, job) = await LinkedInWithImage();
+        db.Add(Membership.Create(company, admin, TenantRole.Admin));
+        job.Reviewer = admin;
+        job.Decided = DateTimeOffset.UtcNow.AddMinutes(-2);
+        job.ScheduledAt = scheduled ? job.Decided : null;
+        job.State = DeliveryState.Sending;
+        new MarketingDesk(db, caller).RecordDelivery(post, job);
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Equal(DeliveryState.Sending, job.State);
+        job.Decided = DateTimeOffset.UtcNow.AddMinutes(-11);
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Equal(DeliveryState.Uncertain, job.State);
+        Assert.Equal(CreativeState.Uncertain, post.State);
+        Assert.NotNull(job.Origin);
+        Assert.Single(db.Set<Tuesday.Domain.Collaboration.Notification>());
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task InterruptedMailIsFlaggedWithoutResending()
+    {
+        Assert.Null(await desk.QueueAsync(Channel.Gmail, Email(), null, null));
+        var job = await desk.Outbox.SingleAsync();
+        job.Reviewer = admin;
+        job.Decided = DateTimeOffset.UtcNow.AddMinutes(-12);
+        job.State = DeliveryState.Sending;
+        await db.SaveChangesAsync();
+        await desk.RunScheduledAsync(job.Id);
+        Assert.Equal(DeliveryState.Uncertain, job.State);
+        Assert.Empty(transport.Requests);
+    }
+
+    [Theory]
+    [InlineData("___")]
+    [InlineData("123__456")]
+    [InlineData("123_")]
+    public async Task InvalidFacebookReceiptCannotMarkPostPublished(string receipt)
+    {
+        var post = new Creative { TenantId = company, Channel = "Facebook", State = CreativeState.Approved, Copy = "Demo" };
+        db.Add(post);
+        await db.SaveChangesAsync();
+        Assert.Null(await desk.QueueAsync(Channel.Facebook, Email(), post.Id, null));
+        var job = await desk.Outbox.SingleAsync();
+        transport.Receipt = receipt;
+        Assert.Null(await desk.DecideAsync(job.Id, "send", true));
+        Assert.Equal(DeliveryState.Uncertain, job.State);
+        Assert.Equal(CreativeState.Uncertain, post.State);
+        Assert.Single(transport.Requests);
+    }
+
     [Fact]
     public async Task OnlyAConfirmedLinkedInReceiptPublishesTheApprovedImageAndCopy()
     {
@@ -585,6 +643,7 @@ public sealed class IntegrationHubTests : IDisposable
     {
         public readonly List<(Uri Url, string Body, string? Auth)> Requests = [];
         public readonly List<string> ApiMonths = [];
+        public string? Receipt;
         public bool Timeout;
         public byte[]? Upload;
         public string Failure = "";
@@ -625,6 +684,8 @@ public sealed class IntegrationHubTests : IDisposable
                 if (Failure != "missing") response.Headers.Add("x-restli-id", "urn:li:share:123");
                 return response;
             }
+            if (Receipt != null)
+                return new HttpResponseMessage(Status) { Content = System.Net.Http.Json.JsonContent.Create(new { id = Receipt }) };
             var body = url.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)
                 ? """{"access_token":"refreshed"}""" : """{"id":"777","status_code":"FINISHED"}""";
             return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

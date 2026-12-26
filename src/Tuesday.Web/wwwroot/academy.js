@@ -57,10 +57,10 @@
                     find("[data-answers]").hidden = true;
                     find("[data-next]").hidden = false;
                     const meter = find("progress");
-                    meter.value++;
+                    meter.value = result.count ?? meter.value + 1;
                     find("#ac-count").textContent = meter.value + " of " + meter.max + " complete";
                     find('[aria-current="page"] b').textContent = "✓";
-                    const certificate = find("[data-certificate]");
+                    const certificate = result.earned ? find("[data-certificate]") : null;
                     if (certificate) certificate.hidden = false;
                     (certificate || find("[data-next]")).focus();
                 }
@@ -80,6 +80,7 @@
         });
         const video = find("video");
         if (!video) return;
+        const captions = find("track");
         const transcript = find("[data-transcript]"), chapters = find("[data-chapters]");
         const search = find("[data-find]"), track = video.textTracks[0];
         function highlight() {
@@ -102,11 +103,13 @@
                 b.dataset.end = cue.endTime;
                 transcript.append(b);
             }
-            if (!transcript.children.length) transcript.textContent = track?.cues?.length ? "No matches." : "Loading captions…";
+            if (!transcript.children.length) transcript.textContent = captions.readyState === 3
+                ? "Captions unavailable. Refresh to retry."
+                : track?.cues?.length ? "No matches." : "Loading captions…";
             highlight();
         }
-        find("track").addEventListener("load", fill);
-        find("track").addEventListener("error", () => transcript.textContent = "Captions unavailable. Refresh to retry.");
+        captions.addEventListener("load", fill);
+        captions.addEventListener("error", fill);
         if (track?.mode === "disabled") track.mode = "hidden";
         search.oninput = fill;
         all("[data-mode]").forEach(btn => btn.onclick = () => {
@@ -148,7 +151,8 @@
             highlight();
             if (Date.now() - savedAt > 15000) save();
         };
-        window.addEventListener("pagehide", save, {once:true});
+        // A page restored from the browser cache can be hidden more than once.
+        window.addEventListener("pagehide", save);
     }
     init();
     window.Blazor?.addEventListener("enhancedload", init);

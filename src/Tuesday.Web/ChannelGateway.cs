@@ -304,7 +304,8 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
             if (result.IsSuccessStatusCode && Social(channel))
             {
                 var id = await Field(result, channel == Channel.Facebook && image != null ? "post_id" : "id", ct);
-                if (!Regex.IsMatch(id, @"\A[0-9_]{1,80}\z")) throw new JsonException();
+                var format = channel == Channel.Facebook ? @"\A[0-9]+(?:_[0-9]+)?\z" : @"\A[0-9]+\z";
+                if (id.Length > 80 || !Regex.IsMatch(id, format)) throw new JsonException();
                 return new(DeliveryState.Accepted, $"{channel} created the post. Post ID {id}");
             }
             if (result.IsSuccessStatusCode)
@@ -325,7 +326,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
                 ? new(DeliveryState.Rejected, $"Provider declined the request (HTTP {(int)result.StatusCode}).")
                 : new(DeliveryState.Uncertain, "Check the provider before taking further action.");
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
         {
             return publishing ? new(DeliveryState.Uncertain, "No reliable confirmation. Check the provider before taking further action.")
                 : new(DeliveryState.Rejected, "Preparation failed. Check credentials and media settings.");
