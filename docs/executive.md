@@ -37,6 +37,18 @@ Open **Command centre → Operations** as an administrator. [Example with fictio
 - **Integration health** checks local configuration for Hermes, Google reporting and six delivery channels. It flags expired or locked credentials, expirations within seven days, rejected last decisions, paused and uncertain sends. Check the outbox before taking action. A configured provider can still refuse a request.
 - **Worker activity** shows when each loop last started polling on the current server. A restart clears these times. Starting is normal until the first poll. Delayed means no poll for three intervals or three minutes, whichever is longer. Inspect service logs and long-running jobs before intervening. This page cannot detect a completely offline host.
 
+### Monitoring settings
+
+Open **Command centre → Operations → Monitoring settings**. Each administrator has separate preferences. The monitor runs every two minutes. It starts with alerts, a 07:00 SAST briefing, six-hourly checks and one automatic draft retry per day. You can switch these off independently.
+
+**Delivery.** The daily briefing appears in **Tuesday Notifications** and on Operations. It lists delayed jobs, worker and integration problems, reviews, overdue tasks and the estimated cost. The preview uses current records until your first scheduled briefing arrives. The latest seven delivered briefings are kept on the page. A CEO briefing hold delays delivery. If a run is missed, the monitor catches up on the same SAST day. Changing the time after delivery does not generate a second copy that day. Briefings do not require a model or an external email service.
+
+**Alerts.** The inbox flags newly observed failures, delayed workers, stalled queues, delivery issues and budget limits. Unchanged issues are suppressed across restarts. Check the outbox yourself before any new delivery. Credentials with an expiry date trigger reminders at 14 days, 7 days, 24 hours and expiry. Follow the service link to renew or reconnect. Some providers supply no expiry. A missing date does not guarantee continuing access.
+
+**Checks.** Scheduled checks cover enabled services. Choose **Check now** for a single manual check. A green result confirms the tested identity or Hermes gateway policy only. Limited indicates partial verification. Skipped means a prerequisite is missing. For example, mail that needs a token refresh requires a manual check, which may save a rotated refresh token. Google checks sign-in, leaving property access to the reporting tools. LinkedIn organisation access may need separate verification. The monitor never posts test content. Results are private to the checking administrator and reset when saved connection settings change.
+
+**Recovery.** Only a new, unchanged daily or weekly plan with an explicit HTTP 429 rate-limit rejection qualifies. One retry is possible after five minutes and within two hours, subject to the daily limit of zero to three per administrator. A retry consumes model allowance if accepted. Retries honour administrator access, CEO pauses, budget settings and the current plan, with another check before dispatch. A disabled policy blocks pending automatic retries. No automatic replay of ambiguous timeouts, manual drafts, retries, handoffs, image jobs or outbound deliveries. Review the resulting draft in Experts. The original job and its retry remain in the audit history.
+
 ## CEO overview
 
 Open **Command centre → CEO overview** as a tenant administrator. [Example with simulated data](assets/ceo.jpg). The first five inbox links open requests in their source workspaces. The full inbox includes outbound requests, internal creative reviews and the current admin’s private expert drafts. Partner assignments remain separate.

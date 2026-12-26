@@ -1,12 +1,16 @@
 @page "/executive/operations"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "capability:ManageTenant")]
 @inject OperationsDesk Desk
+@inject OperationsMonitor Monitor
+@inject OperationsProbes Probes
 @inject NavigationManager Nav
 @using System.Globalization
 
 <PageTitle>Operations · Tuesday</PageTitle>
-@if (snapshot is { } s)
+@if (snapshot is { Monitor: { } watch } s)
 {
+    var settings = watch.Policy;
+    var report = watch.Briefs.FirstOrDefault() ?? OperationsMonitor.Preview(s);
     var delayed = s.DelayedWorkers;
     var used = s.Cost.HasValue && s.Budget > 0 ? s.Cost.Value / s.Budget.Value * 100 : (decimal?)null;
     <main class="ops" data-enhance-nav="false">
@@ -16,6 +20,7 @@
                 <a class="op-button" href="/executive/operations">↻ Refresh</a></div>
         </header>
         @if (error != null) { <p role="alert">@error</p> }
+        @if (Saved) { <p role="status">Monitoring preferences saved. The next sweep uses your new settings.</p> }
         @if (Queued) { <p role="status">Recovery queued. Check <a href="/experts">Experts</a> for the result.</p> }
         <nav aria-label="Operations sections">
             <a href="@(s.Queue.Length > 0 ? "#queue" : "#agents")"><small>Company jobs</small><b>@s.Running running</b><span>@CeoReport.Count(s.ActivePlans, "recurring plan") · @s.Late delayed</span></a>
@@ -34,6 +39,58 @@
                 @if (s.Overdue > 0) { <a href="/executive/execution">@s.Overdue overdue tasks →</a> }
             </div>
         }
+        <section id="briefing">
+            <div class="op-head">
+                <h2>Daily health briefing</h2>
+                <a href="/notifications">Notifications →</a>
+            </div>
+            <p>@(watch.Held ? "Briefings paused by CEO controls." : settings.Daily ? $"Scheduled for {settings.Time} SAST in Tuesday Notifications." : "Daily briefing off.")
+                @(settings.Alerts ? "New incidents trigger alerts." : "Incident alerts off.")</p>
+            @if (watch.Briefs.Length > 0 || settings.Daily && !watch.Held)
+            {
+                <article class="op-summary">
+                    <small>@(watch.Briefs.Length == 0 ? "Preview · " : "")@report.Day.ToString("ddd, dd MMM yyyy") · @report.Published.ToOffset(TimeSpan.FromHours(2)).ToString("HH:mm") SAST</small>
+                    <p>@report.Summary</p>
+                    <ul>@foreach (var priority in report.Priorities) { <li>@priority</li> }</ul>
+                </article>
+            }
+            @if (watch.Briefs.Length > 1)
+            {
+                <details><summary>Earlier briefings · @(watch.Briefs.Length - 1)</summary>
+                    @foreach (var old in watch.Briefs.Skip(1))
+                    {
+                        <article class="op-summary"><strong>@old.Day.ToString("dd MMM yyyy")</strong>
+                            <p>@old.Summary</p>
+                            <ul>@foreach (var item in old.Priorities) { <li>@item</li> }</ul>
+                        </article>
+                    }
+                </details>
+            }
+            <details id="monitoring">
+                <summary>Monitoring settings · @(settings.DailyLimit == 0 ? "Automatic retries off" : $"{watch.Used} of {settings.DailyLimit} used today for automatic recovery")</summary>
+                <EditForm Model="model" FormName="policy" method="post" OnSubmit="SavePolicy">
+                    <input type="hidden" name="revision" value="@settings.Revision" />
+                    <div>
+                        <label><input type="checkbox" name="alerts" checked="@settings.Alerts" /> Alert me to new failures and renewals</label>
+                        <label><input type="checkbox" name="daily" checked="@settings.Daily" /> Send a daily in-app briefing</label>
+                        <label>Briefing time (SAST) <input type="time" name="time" value="@settings.Time" required /></label>
+                        <label><input type="checkbox" name="checks" checked="@settings.ScheduledChecks" /> Check enabled integrations every six hours</label>
+                    </div>
+                    <div>
+                        <label>Automatic draft retries per day
+                            <select name="limit">
+                                @for (var n = 0; n <= 3; n++)
+                                {
+                                    <option value="@n" selected="@(settings.DailyLimit == n)">@(n == 0 ? "Off" : n.ToString())</option>
+                                }
+                            </select>
+                        </label>
+                        <p>Each rate-limited recurring draft can retry once, after five minutes and within two hours. Uses model allowance. Excludes timeouts, handoffs, images and sending.</p>
+                        <button class="op-button">Save settings</button>
+                    </div>
+                </EditForm>
+            </details>
+        </section>
         @if (s.Queue.Length > 0)
         {
             <section id="queue">
@@ -121,13 +178,30 @@
         <div class="op-grid">
             <section id="connections">
                 <div class="op-head"><h2>Integration health</h2><a href="/integrations?view=outbox">Outbox →</a></div>
-                <p>Saved settings and latest decision for each current account. No live provider tests. Verify uncertain sends before taking action.</p>
+                <p>@(settings.ScheduledChecks ? "Automatic checks every six hours." : "Scheduled checks off.") Tests check identity or gateway readiness. They never publish. A manual mail check may refresh your sign-in.</p>
+                <p>Renewal reminders use known expiry dates at 14 days, 7 days, 24 hours and expiry. Verify uncertain sends in the outbox.</p>
                 @foreach (var c in s.Connections.OrderByDescending(x => x.Attention))
                 {
-                    <a class="op-row" href="@c.Link"><div><strong>@c.Name</strong>
+                    <div class="op-service">
+                        <div class="op-head"><a href="@c.Link">@c.Name →</a>
+                            <em class="@(c.Attention ? "warn" : Tone(c.Status))">@c.Status</em>
+                        </div>
+                        @if (c.Expires is { } expiry) { <span>Credential expiry · @Clock(expiry) SAST</span> }
+                        else if (c.Status is "Enabled" or "Linked" or "Configured") { <span>No expiry supplied</span> }
                         @if (c.LastDecision is { } date) { <span>@c.Outcome · @Clock(date)</span> }
                         @if (c.Uncertain + c.Paused > 0) { <span>@c.Uncertain uncertain · @c.Paused paused</span> }
-                        </div><em class="@(c.Attention ? "warn" : Tone(c.Status))">@c.Status</em></a>
+                        @if (c.Probe is { } probe)
+                        {
+                            <span><em class="@Tone(probe.State)">@probe.State</em> @Clock(probe.Checked) · @probe.Detail</span>
+                        }
+                        @if (c.Status is not ("Not set up" or "Not linked"))
+                        {
+                            <EditForm Model="model" FormName="@("probe-" + c.Name.Replace(" ", ""))" method="post" OnSubmit="CheckService">
+                                <input type="hidden" name="provider" value="@c.Name" />
+                                <button aria-label="@($"Check {c.Name} now")">Check now</button>
+                            </EditForm>
+                        }
+                    </div>
                 }
             </section>
             <section id="workers">
@@ -144,6 +218,7 @@
 }
 @code {
     [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
     [SupplyParameterFromQuery] public bool Queued { get; set; }
     private OpsSnapshot? snapshot;
     private readonly object model = new();
@@ -153,14 +228,32 @@
     private static string Tone(string status) => status switch
     {
         "Delayed" or "Failed" or "Stopped" or "Check task" => "warn",
-        "Ready" or "Polling" or "Enabled" or "Review" or "Configured" or "Linked" or "Done today" => "ok",
+        "Verified" or "Ready" or "Polling" or "Enabled" or "Review" or "Configured" or "Linked" or "Done today" => "ok",
         _ => ""
     };
 
     protected override async Task OnInitializedAsync()
     {
         Http.Response.Headers.CacheControl = "private, no-store";
-        snapshot = await Desk.Read(Http.RequestAborted);
+        snapshot = await Monitor.Report(Http.RequestAborted);
+    }
+
+    private async Task SavePolicy()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        if (!int.TryParse(form["revision"], out var revision) || !int.TryParse(form["limit"], out var limit))
+        { error = "Choose a daily limit and refresh settings."; return; }
+        error = await Monitor.Configure(new(form.ContainsKey("alerts"), form.ContainsKey("daily"),
+            form["time"].ToString(), form.ContainsKey("checks"), limit, Revision: revision), Http.RequestAborted);
+        if (error == null) Nav.NavigateTo("/executive/operations?saved=true");
+    }
+
+    private async Task CheckService()
+    {
+        var form = await Http.Request.ReadFormAsync();
+        var result = await Probes.Check(form["provider"].ToString(), true, Http.RequestAborted);
+        error = result.Error;
+        if (error == null) Nav.NavigateTo("/executive/operations?checked=1#connections");
     }
 
     private async Task Retry()

@@ -53,6 +53,15 @@ builder.Services.AddScoped<Tuesday.Web.ExpertDesk>();
 builder.Services.AddScoped<ExecutiveDesk>();
 builder.Services.AddSingleton<WorkerPulses>();
 builder.Services.AddScoped<OperationsDesk>();
+builder.Services.AddScoped<OperationsMonitor>();
+builder.Services.AddScoped<OperationsProbes>();
+builder.Services.AddHttpClient<OperationsChecks>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(10);
+    c.MaxResponseContentBufferSize = 1024 * 1024;
+}).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddScoped<KnowledgeDesk>();
 builder.Services.AddScoped<KnowledgeImports>();
 builder.Services.AddHostedService<KnowledgeWorker>();

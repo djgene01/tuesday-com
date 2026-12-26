@@ -46,12 +46,12 @@ For JSON clients that expand environment variables, the equivalent configuration
 
 ## Tool guide
 
-The server advertises 32 read-only tools or 65 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
+The server advertises 32 read-only tools or 66 tools with management access. Prefix every name in the table with `tuesday_`. Use `tools/list` for exact parameters, allowed values and required fields. Unknown fields are rejected. Tools return structured content and JSON text, except for image retrieval which returns structured metadata and MCP image content.
 
 | Area | Read | Manage |
 | --- | --- | --- |
 | [Execution](execution.md) | `list_execution` | `update_execution` |
-| Operations | `operations` | `retry_draft` |
+| Operations | `operations` | `retry_draft`, `check_integration` |
 | Command centre and Academy | `overview`, `ceo_overview`, `academy` | |
 | Agents and models | `list_agents`, `list_models` | `save_agent`, `configure_plan`, `control_plan`, `brief_agent` |
 | Drafts | `list_runs`, `get_run` | `dismiss_run` |
@@ -168,7 +168,9 @@ Call `tuesday_draft_sales_email` with an open deal id, current revision and chan
 
 ### Operations
 
-Use `tuesday_operations` with no arguments for a snapshot of company usage in ZAR, polling timestamps, queue counts, integration alerts and the current administrator’s private automation settings and failed drafts. Timestamps are UTC. No credentials or prompts are returned. See the [operations guide](executive.md#operations) for scope and limitations.
+Use `tuesday_operations` with no arguments for a snapshot of company usage in ZAR, polling timestamps, queue counts, integration alerts, credential expiry and the current administrator’s private automation settings and failed drafts. The `monitor` object includes the policy, retries used today and up to seven daily briefings. Each connection may include a saved `probe` with a timestamp and outcome. Reading the snapshot does not contact providers. Briefing times and daily limits follow South African time. No credentials or prompts are returned.
+
+A management token can run `tuesday_check_integration` with a single `provider` from `Hermes`, `Google reporting`, `Facebook`, `Instagram`, `WhatsApp`, `LinkedIn`, `Gmail` or `Outlook`. Wait a minute between checks of the same service. A manual mail check can rotate a refresh token. A successful identity check does not prove that publishing or a particular reporting property is available. The tool never sends messages, publishes content or runs a model. See the [operations guide](executive.md#operations) for scope and limitations.
 
 For a failure with a null `blocked` field, a management token can call `tuesday_retry_draft` with the original failed run `id` and `confirm` set to true. Confirm model usage first. Follow the new `queued` ID with `tuesday_get_run`. If the request is interrupted, check `tuesday_list_runs` before trying again. Each original can be claimed once. This tool does not approve or deliver content.
 

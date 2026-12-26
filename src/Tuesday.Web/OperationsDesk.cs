@@ -9,7 +9,8 @@ using Tuesday.Infrastructure.Queries;
 namespace Tuesday.Web;
 
 public record OpsConnection(string Name, string Status, string Link, bool Attention,
-    DateTimeOffset? LastDecision = null, string? Outcome = null, int Uncertain = 0, int Paused = 0);
+    DateTimeOffset? LastDecision = null, string? Outcome = null, int Uncertain = 0, int Paused = 0,
+    DateTimeOffset? Expires = null, ProbeResult? Probe = null);
 public record OpsQueue(string Role, string Kind, int Running, int Waiting, int Late);
 public record OpsAgent(string Name, string Mode, string Status, DateTimeOffset? Next, string Link);
 public record OpsFailure(Guid Id, string Expert, DateTimeOffset When, string Reason, string? Blocked, string Link);
@@ -18,12 +19,14 @@ public record OpsSnapshot(DateTimeOffset AsOf, decimal? Cost, decimal? Budget, d
     bool PublishingPaused, WorkerStatus[] Workers, List<OpsConnection> Connections, List<OpsAgent> Agents,
     List<OpsFailure> Failures, int FailedDrafts, int OpenTasks, int Overdue, int FailedImages, int Held, OpsQueue[] Queue)
 {
+    public OperationsWatch? Monitor { get; init; }
+    public DateTimeOffset? LatestFailedImage { get; init; }
     public int DelayedWorkers => Workers.Count(x => x.State == "Delayed");
     public int ConnectionAlerts => Connections.Count(x => x.Attention);
     public bool OverBudget => Budget.HasValue && Cost >= Budget;
 }
 
-public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, ExecutiveDesk executive,
+public sealed partial class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, ExecutiveDesk executive,
     HermesExperts hermes, ConnectionStore store, WorkerPulses pulses, ExecutionDesk execution,
     DepartmentManagers managers, BusinessOrchestrator orchestrator, GrowthDesk growth)
 {
@@ -110,13 +113,16 @@ public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, E
         foreach (var job in await recent.OrderByDescending(x => x.Started).Take(20).ToListAsync(ct))
             failures.Add(new(job.Id, job.Expert, job.Started!.Value, job.Outcome ?? "Draft unavailable.",
                 await Blocked(job, controls, cost, ct), ExpertDesk.ReviewLink(job)));
+        var failedImages = images.Where(x => x.OwnerId == owner && x.State == VisualState.Failed && x.Started >= now.AddDays(-30));
         return new(now, cost, controls.Budget, controls.TextRate, controls.ImageRate, usage, roles, active, running,
             late, await turns.CountAsync(x => x.OwnerId == owner && x.State == DraftState.Review, ct),
             (await new PublishingAccess(db, tenant).PauseAsync()).Paused, pulses.Read(now),
             await Connections(now, ct), agents, failures, await recent.CountAsync(ct), open.Length,
-            open.Count(x => x.Due < today), await images.CountAsync(x => x.OwnerId == owner &&
-                x.State == VisualState.Failed && x.Started >= now.AddDays(-30), ct),
-            new[] { controls.HoldPlans, controls.HoldFollowUps, controls.HoldBriefs }.Count(x => x), queue);
+            open.Count(x => x.Due < today), await failedImages.CountAsync(ct),
+            new[] { controls.HoldPlans, controls.HoldFollowUps, controls.HoldBriefs }.Count(x => x), queue)
+        {
+            LatestFailedImage = await failedImages.OrderByDescending(x => x.Started).Select(x => x.Started).FirstOrDefaultAsync(ct)
+        };
     }
 
     private async Task<List<OpsConnection>> Connections(DateTimeOffset now, CancellationToken ct)
@@ -137,7 +143,7 @@ public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, E
             var connection = ChannelGateway.Describe(channel, value);
             var state = value.Locked ? "Locked" : value.Expires <= now ? "Expired" :
                 !connection.Configured ? value.Enabled || value.HasCredential ? "Check setup" : "Not set up" :
-                !connection.Enabled ? "Disabled" : value.Expires <= now.AddDays(7) ? "Expires soon" : "Enabled";
+                !connection.Enabled ? "Disabled" : value.Expires <= now.AddDays(14) ? "Expires soon" : "Enabled";
             var jobs = db.Set<Delivery>().AsNoTracking().Where(x => x.Channel == channel);
             var uncertain = await jobs.CountAsync(x => x.State == DeliveryState.Uncertain ||
                 x.State == DeliveryState.Sending && x.Decided < now.AddMinutes(-10), ct);
@@ -148,7 +154,7 @@ public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, E
             var alert = state is "Locked" or "Expired" or "Check setup" or "Expires soon" ||
                 uncertain + paused > 0 || last?.State == DeliveryState.Rejected;
             rows.Add(new(channel.ToString(), state, "/integrations/settings?provider=" + channel,
-                alert, last?.Decided, last?.State.ToString(), uncertain, paused));
+                alert, last?.Decided, last?.State.ToString(), uncertain, paused, value.Expires));
         }
         return rows;
     }
@@ -156,7 +162,7 @@ public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, E
     private async Task<string?> Blocked(ExpertTurn job, CompanyControls controls, decimal? cost, CancellationToken ct)
     {
         if (job.ParentId != null) return "Review the original handoff.";
-        if (job.Trigger == "Recovery") return "Already retried. Review the brief before starting another run.";
+        if (job.Trigger is "Recovery" or Automatic) return "Already retried. Review the brief before starting another run.";
         if (controls.HoldPlans || controls.HoldBriefs) return "CEO controls have paused recovery.";
         if (!hermes.Ready) return "Check Hermes settings first.";
         var units = 1;
@@ -189,17 +195,25 @@ public sealed class OperationsDesk(TuesdayDbContext db, ITenantContext tenant, E
         var controls = await CompanyControls.ReadAsync(db);
         var cost = controls.Budget == null ? null : (await executive.UsageAsync(controls, MonthStart(SalesBook.Today), now)).Cost;
         if (await Blocked(job, controls, cost, ct) is string reason) return (null, reason);
-        // Changing the original state claims it via EF's concurrency token in the same commit as the new job.
-        var next = new ExpertTurn
-        {
-            TenantId = job.TenantId, OwnerId = owner, Expert = job.Expert, Brief = job.Brief, Guidance = job.Guidance,
-            PlanId = job.PlanId, PlanRevision = job.PlanRevision, Trigger = "Recovery", State = DraftState.Scheduled, Due = now
-        };
-        job.State = DraftState.Retried;
-        db.Add(next);
-        db.Add(AuditEntry.Record(job.TenantId, owner, "operations.retry", nameof(ExpertTurn), job.Id.ToString(), next.Id.ToString()));
+        var next = QueueRetry(job, now, false);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); return (null, "Another request already claimed this run."); }
         return (next.Id, null);
+    }
+
+    private ExpertTurn QueueRetry(ExpertTurn job, DateTimeOffset now, bool automatic)
+    {
+        // Changing the original state claims it via EF's concurrency token in the same commit as the new job.
+        var next = new ExpertTurn
+        {
+            TenantId = job.TenantId, OwnerId = job.OwnerId, Expert = job.Expert, Brief = job.Brief, Guidance = job.Guidance,
+            PlanId = job.PlanId, PlanRevision = job.PlanRevision, Trigger = automatic ? Automatic : "Recovery",
+            State = DraftState.Scheduled, Created = now, Due = now
+        };
+        job.State = DraftState.Retried;
+        db.Add(next);
+        db.Add(AuditEntry.Record(job.TenantId, job.OwnerId, automatic ? "operations.autoretry" : "operations.retry",
+            nameof(ExpertTurn), job.Id.ToString(), next.Id.ToString()));
+        return next;
     }
 }

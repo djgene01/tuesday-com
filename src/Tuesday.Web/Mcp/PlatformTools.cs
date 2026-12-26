@@ -10,8 +10,14 @@ public sealed partial class MainAgent
     private void PlatformTools()
     {
         SalesTools();
-        Add("operations", "Check worker polling, connection settings, delivery alerts, estimated ZAR usage, own plans and recent failed drafts. No credentials or live probes. A null blocked field means retry is available.", false, async a =>
-            await Get<OperationsDesk>().Read(ct));
+        Add("operations", "Review recorded integration checks, expiry dates, daily health briefings, automatic retry usage, workers, costs and draft failures. No live requests. A null blocked field means manual retry is available.", false, async a =>
+            await Get<OperationsMonitor>().Report(ct));
+        Add("check_integration", "Run one live identity or gateway check. Never sends or publishes. Mail checks may refresh access. Does not verify publishing rights. Wait one minute between checks.", true, async a =>
+        {
+            var check = await Get<OperationsProbes>().Check(a.Text("provider"), true, ct);
+            Saved(check.Error);
+            return new { check.Result, link = "/executive/operations#connections" };
+        }, Choice("provider", OperationsProbes.Names, true));
         Add("retry_draft", "Queue one recovery for your failed root draft from operations. Requires confirm=true for possible model charges. Never sends or publishes. Use the original failed ID for deduplication.", true, async a =>
         {
             var result = await Get<OperationsDesk>().Retry(a.Key(), a.Bool("confirm"), ct);

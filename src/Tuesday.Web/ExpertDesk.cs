@@ -45,11 +45,13 @@ public sealed partial class ExpertDesk(TuesdayDbContext db, ITenantContext tenan
             return;
         }
         if (turn.State != DraftState.Scheduled) return;
-        if (turn.Trigger == "Recovery")
+        if (turn.Trigger is "Recovery" or OperationsDesk.Automatic)
         {
             // Consent, access and cost limits can change while the draft waits for the worker.
             var controls = await CompanyControls.ReadAsync(db);
             var blocked = tenant.Role != TenantRole.Admin || controls.HoldPlans || controls.HoldBriefs || !hermes.Ready;
+            if (!blocked && turn.Trigger == OperationsDesk.Automatic)
+                blocked = !await OperationsDesk.CanDispatchAutomatic(db, turn, default);
             if (!blocked && controls.Budget.HasValue)
             {
                 var usage = await new ExecutiveDesk(db, tenant, hermes).UsageAsync(controls,
@@ -60,7 +62,7 @@ public sealed partial class ExpertDesk(TuesdayDbContext db, ITenantContext tenan
             if (blocked)
             {
                 turn.State = DraftState.Dismissed;
-                turn.Outcome = "Recovery stopped. Check admin access, Hermes, CEO pauses and budget.";
+                turn.Outcome = "Recovery stopped. Check recovery settings, admin access, Hermes, CEO pauses and budget.";
                 await db.SaveChangesAsync();
                 return;
             }
@@ -91,7 +93,10 @@ public sealed partial class ExpertDesk(TuesdayDbContext db, ITenantContext tenan
             System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
             turn.State = DraftState.Failed;
-            turn.Outcome = "Hermes could not produce a draft. Check the gateway and tool policy, then retry.";
+            // A rate-limit rejection is explicit. Timeouts and other failures may have consumed model allowance.
+            turn.Outcome = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests }
+                ? OperationsDesk.RateLimited
+                : "Hermes could not produce a draft. Check the gateway and tool policy, then retry.";
         }
         await db.SaveChangesAsync();
     }

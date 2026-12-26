@@ -39,3 +39,19 @@
 .op-cost progress{width:100%;height:10px;accent-color:#61e5b9;display:block;margin:10px 0}
 @media(max-width:1020px){.ops nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:780px){.op-grid{grid-template-columns:1fr}.ops nav{gap:9px}.ops section{padding:16px}.ops nav a{padding:14px}.ops #recovery .op-row{align-items:start;flex-direction:column}.ops #recovery .op-row>:last-child{text-align:left}.ops .op-actions{width:100%}.ops small{letter-spacing:.5px}}
+
+.ops #briefing{margin-bottom:18px}
+.ops .op-summary{background:#f5f4ff;border-left:4px solid #6752cf;border-radius:3px 12px 12px 3px;padding:16px 20px;margin:14px 0}
+.ops .op-summary small{color:#514498}
+.ops .op-summary p{font-size:14px;color:#272740;margin-bottom:8px}
+.ops .op-summary ul{list-style:disc;margin:0;padding-left:18px}
+.ops .op-summary li+li{margin-top:4px}
+.ops #monitoring form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:22px;border-top:1px solid #e0e0ec;padding-top:12px;margin-top:14px}
+.ops #monitoring label{display:flex;gap:10px;align-items:center;margin:10px 0;cursor:pointer}
+.ops #monitoring :is(select,input[type=time]){border:1px solid #cbc9dd;padding:6px;border-radius:8px;background:white;color:inherit}
+.ops #monitoring input[type=checkbox]{accent-color:#5846c2;flex-shrink:0}
+.ops .op-service{border-top:1px solid #eeeef5;padding:14px 0}
+.ops .op-service span{margin-top:6px;overflow-wrap:anywhere}
+.ops .op-service button{border:1px solid #d4cef5;border-radius:8px;padding:5px 12px;color:#5741bc;background:#f5f4ff;font-size:13px;font-weight:600;cursor:pointer;margin-top:10px}
+.ops .op-service button:hover{background:#eae7ff}
+@media(max-width:780px){.ops #monitoring form{grid-template-columns:1fr;gap:0}}

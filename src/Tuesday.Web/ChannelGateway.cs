@@ -98,7 +98,8 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         return new(channel, valid ? account : "", configured, configured && s.Enabled && !(s.Expires <= DateTimeOffset.UtcNow), s.Expert);
     }
 
-    private async Task<string> TokenAsync(Channel channel, ConnectionValues s, CancellationToken ct)
+    internal static async Task<string> TokenAsync(HttpClient http, ConnectionStore? store,
+        Channel channel, ConnectionValues s, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(s.Token)) return s.Token;
         var endpoint = channel == Channel.Gmail ? "https://oauth2.googleapis.com/token"
@@ -171,7 +172,7 @@ public sealed class ChannelGateway(HttpClient http, IConfiguration config, ITena
         var publishing = false;
         try
         {
-            var token = await TokenAsync(channel, s, ct);
+            var token = await TokenAsync(http, store, channel, s, ct);
             async Task<HttpResponseMessage> Call(string url, object? data)
             {
                 using var req = new HttpRequestMessage(data == null ? HttpMethod.Get : HttpMethod.Post, url);

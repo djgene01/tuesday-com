@@ -45,6 +45,7 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
                 [$"Integrations:Tenants:{company}:LinkedIn:Enabled"] = "true"
             }).Build())
             .AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider())
+            .AddScoped<OperationsMonitor>().AddScoped<OperationsProbes>().AddScoped<OperationsChecks>().AddScoped<AnalyticsReader>()
             .AddScoped<ConnectionStore>().AddSingleton<WorkerPulses>().AddScoped<OperationsDesk>()
             .AddScoped<BusinessOrchestrator>().AddScoped<FinancialDirector>().AddScoped<FreedomDesk>()
             .AddScoped<DepartmentManagers>().AddScoped<ExecutionActions>().AddScoped<SalesBook>()
@@ -91,13 +92,15 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         var first = (await Rpc(read,"tools/list",new {})).GetProperty("result");
         Assert.Equal(init.GetProperty("serverInfo").GetProperty("version").GetString(),
             first.GetProperty("_meta").GetProperty("version").GetString());
+        Assert.DoesNotContain("tuesday_check_integration",first.ToString());
         Assert.DoesNotContain("tuesday_update_execution",first.ToString());
         Assert.Equal(32,first.GetProperty("tools").GetArrayLength());
         Assert.Contains("tuesday_knowledge_files",first.ToString());
         Assert.DoesNotContain("tuesday_approve_knowledge",first.ToString());
         var manage = (await Rpc(await Tokens.IssueMcpAsync(company,owner,"Manage",true),"tools/list",new {})).GetProperty("result");
         Assert.Contains("tuesday_approve_knowledge",manage.ToString());
-        Assert.Equal(65,manage.GetProperty("tools").GetArrayLength());
+        Assert.Equal(66,manage.GetProperty("tools").GetArrayLength());
+        Assert.Contains("tuesday_check_integration",manage.ToString());
         Assert.Contains("tuesday_save_subscription",manage.ToString());
         Assert.NotEqual(first.GetProperty("_meta").GetProperty("catalog").GetString(),
             manage.GetProperty("_meta").GetProperty("catalog").GetString());
@@ -265,6 +268,14 @@ public sealed class MainAgentTests : IDbContextFactory<TuesdayDbContext>
         Assert.Equal(1, report.GetProperty("structuredContent").GetProperty("failedDrafts").GetInt32());
         Assert.Equal(1, report.GetProperty("structuredContent").GetProperty("late").GetInt32());
         Assert.Contains("Custom experts",report.ToString());
+        Assert.Equal(0, report.GetProperty("structuredContent").GetProperty("monitor").GetProperty("used").GetInt32());
+        Assert.False(await db.IntegrationSettings.AnyAsync());
+        var check = new { name = "tuesday_check_integration", arguments = new { provider = "Facebook" } };
+        Assert.True((await Rpc(read,"tools/call",check)).TryGetProperty("error", out _));
+        var manage = await Tokens.IssueMcpAsync(company, owner, "Manage", true);
+        var response = (await Rpc(manage,"tools/call",check)).GetProperty("result");
+        Assert.Contains("Skipped",response.ToString());
+        Assert.True((await Rpc(manage,"tools/call",check)).GetProperty("result").GetProperty("isError").GetBoolean());
         var command = new { name = "tuesday_retry_draft", arguments = new { id = job.Id, confirm = true } };
         Assert.True((await Rpc(read,"tools/call",command)).TryGetProperty("error",out _));
     }

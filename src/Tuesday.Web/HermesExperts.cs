@@ -158,6 +158,17 @@ public sealed class HermesExperts(HttpClient client, IConfiguration config, ITen
         return await PostAsync("../agents", new { name, model, instructions, revision }, token);
     }
 
+    internal async Task<bool> ToolsDisabledAsync(CancellationToken token)
+    {
+        using var check = Request(HttpMethod.Get, "../toolsets");
+        using var policy = await client.SendAsync(check, token);
+        policy.EnsureSuccessStatusCode();
+        using var inventory = await policy.Content.ReadFromJsonAsync<JsonDocument>(token);
+        return inventory != null && inventory.RootElement.TryGetProperty("data", out var tools)
+            && tools.ValueKind == JsonValueKind.Array && tools.EnumerateArray().All(tool =>
+                tool.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False);
+    }
+
     public async Task<string> DraftAsync(string role, string brief, IEnumerable<Stage> stages, CancellationToken token, object? conversation = null, bool financial = false, bool useKnowledge = true)
     {
         if (!Ready || string.IsNullOrWhiteSpace(brief) || brief.Length > 2000)
@@ -176,13 +187,7 @@ public sealed class HermesExperts(HttpClient client, IConfiguration config, ITen
             instruction += " All amounts are South African rand. Use ZAR before every monetary amount. Never convert currencies. Use only supplied figures and dates. Keep clicks and leads distinct. Do not invent performance targets, benchmarks or trends.";
 
         // A prompt cannot enforce the gateway's tool policy. Check it before sending tenant data.
-        using var check = Request(HttpMethod.Get, "../toolsets");
-        using var policy = await client.SendAsync(check, token);
-        policy.EnsureSuccessStatusCode();
-        using var inventory = await policy.Content.ReadFromJsonAsync<JsonDocument>(token);
-        if (inventory == null || !inventory.RootElement.TryGetProperty("data", out var tools)
-            || tools.ValueKind != JsonValueKind.Array || tools.EnumerateArray().Any(tool =>
-                !tool.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False))
+        if (!await ToolsDisabledAsync(token))
             throw new InvalidOperationException("A dedicated Hermes profile with tools disabled is required.");
 
         KnowledgeFact[] reference = [];
